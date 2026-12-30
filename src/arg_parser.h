@@ -18,6 +18,13 @@ struct arguments {
   bool verbose;
   bool result;
 
+  /** Seed of the random number generator. 0: computed from the instance. */
+  long int seed;
+  /** CPU time limit in seconds. 0: no limit. */
+  double time_limit;
+  /** Stop when a solution reaches this cost. 0: no target. */
+  t_cost target;
+
   enum algo_enum algo;
   t_fptr_sol_start fptr_sol_start;
 
@@ -46,6 +53,10 @@ enum {
   KEY_MEMETIC_N_OFFSPRING,
   KEY_MEMETIC_MUTATION_RATE,
   KEY_MEMETIC_CROSS_RATE,
+
+  KEY_SEED,
+  KEY_TIME_LIMIT,
+  KEY_TARGET,
 };
 
 extern struct arguments arguments;
@@ -58,6 +69,13 @@ void print_result(const t_cost cost, const float elapsed_seconds,
                   const size_t *const sol, const size_t sol_size);
 const bool is_print_result();
 void set_result_clock();
+
+/**
+ * @brief Report a new best solution. It is printed if the --result option is
+ * used, and the algorithm is stopped if the solution reaches the --target cost.
+ *
+ * @param force Print even without the --result option.
+ */
 void result_printer(const t_cost cost, const size_t *const sol,
                     const size_t sol_size, const bool force);
 

@@ -32,8 +32,9 @@ t_delta_cost ils(const t_lop *const lop, size_t *const sol_1d,
   size_t *const new_sol_1d = malloc(sol_bytes);
   assert(new_sol_1d);
 
+  result_printer(total_delta + start_cost, sol_1d, lop->size, false);
+
   size_t try = 0;
-  set_result_clock();
   while (try++ < params->n_try && !is_interrupt_requested()) {
     // perturb the current solution, then apply the local search on it.
     memcpy(new_sol_1d, sol_1d, sol_bytes);
@@ -355,6 +356,8 @@ t_cost memetic(const t_lop *const lop, size_t *const sol_1d,
   pop.cost_1d[0] = computeCost(lop, sol_1d);
   pop.n = 1;
   populate(lop, vnd, &pop, n_population);
+  select_n_best(&pop, &pop); // the best individual is always the first one.
+  result_printer(pop.cost_1d[0], pop.sols_2d, size, false);
 
   t_cost best_cost = pop.cost_1d[0];
   float mean_cost = get_mean(pop.cost_1d, pop.n);
@@ -362,7 +365,6 @@ t_cost memetic(const t_lop *const lop, size_t *const sol_1d,
   size_t mean_try = 0;
   size_t diversi_try = 0;
   size_t gen = 0;
-  set_result_clock();
   while (diversi_try < params->n_diversi_try && !is_interrupt_requested()) {
 
     PVERB("Generating offspring\n");

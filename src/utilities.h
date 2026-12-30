@@ -69,8 +69,26 @@ extern int randInt(int minimum, int maximum);
 
 extern bool rand_bool();
 
+/**
+ * @brief Make SIGINT, SIGTERM and the end of the time limit stop the algorithms
+ * properly, so that the best solution found is still printed.
+ */
 void install_interrupt_handler(void);
+
+/**
+ * @brief Ask the running algorithm to stop as soon as possible.
+ */
+void request_interrupt(void);
 bool is_interrupt_requested(void);
+
+/**
+ * @brief Request an interrupt once the process has used some more CPU time.
+ * CPU time is used rather than wall-clock time, so that the limit stays fair if
+ * other programs are running.
+ *
+ * @param seconds CPU time from now, in seconds.
+ */
+void set_time_limit(const double seconds);
 
 size_t *generate_incr_vector(const size_t size);
 void randomize_vector(size_t *restrict const array, const size_t size);

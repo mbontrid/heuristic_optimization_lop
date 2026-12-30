@@ -3,6 +3,7 @@
 
 # Project defined
 build/
+data/output/assignment2_quick/
 
 CMakeLists.txt.user
 CMakeCache.txt

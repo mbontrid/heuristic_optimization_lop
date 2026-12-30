@@ -239,6 +239,46 @@ One run on each of 20 instances (n=150), with `-s random -p first -n transpose -
 
 The memetic measurement in "Performance and correctness changes" was made before this fix. The memetic benchmarks, the parameter tuning, and the comparison between the DPX and OB crossovers in the report also used the previous crossover, and must be done again.
 
+## Benchmark of the SLS algorithms (assignment 2)
+
+`analysis/assignment2.py` is a [marimo](https://marimo.io/) notebook that runs all the experiments of the second assignment and analyses them. It needs `cmake` and `uv`, which installs the Python dependencies. The solver is built automatically.
+
+```bash
+# check that everything works (about one minute, the results are meaningless)
+uv run analysis/assignment2.py --quick
+# complete benchmark, without interface
+uv run analysis/assignment2.py
+# interactive, in the browser
+uvx marimo edit --sandbox analysis/assignment2.py
+```
+
+### Experiments
+
+| Step | Content |
+| --- | --- |
+| Termination criterion | Average time of a full VND on the instances of size 150, × 500 |
+| Parameters | All combinations of a small grid, on 4 instances. The best ones are used in the next steps |
+| Deviation | One run per algorithm on each of the 39 instances of size 150 |
+| Correlation | Scatter plot, Pearson and Spearman coefficients |
+| Tests | Wilcoxon signed-rank and paired Student t-test |
+| Run-time distributions | 25 seeds on the first two instances, 10 × the cut-off, for 0.1, 0.25, 0.5 and 1% from the best known |
+
+The tables (CSV) and figures (SVG) are written in `data/output/assignment2/`.
+
+### Parallel runs
+
+One solver process is started per thread. The default is the number of physical cores minus one, and `--workers <n>` changes it. To keep the comparison fair, the time limit is in CPU time, the runs of the algorithms are mixed in random order, and the VND is timed with the same number of parallel runs. Parallel runs still share the cache and memory of the computer: use `--workers 1` for the strictest conditions, and do not use the computer during the benchmark.
+
+Each finished run is saved, so an interrupted benchmark continues where it stopped. Runs are done again if the source code, the number of workers or the parameters change.
+
+### New options of the solver
+
+- `--seed <n>`: seed of the random number generator. Before, it only depended on the instance, so repetitions were all identical.
+- `--time_limit <s>`: CPU time limit. The best solution found is returned.
+- `--target <cost>`: ILS and memetic stop when they reach this cost.
+
+The time of ILS and memetic now starts before their first local search, and their first result is also printed with `--result`. Before, the initial VND of the ILS and the whole initial population of the memetic algorithm were not counted. **Times are therefore not comparable with those in the older files of `data/output/`.** The initial population is also sorted, so that its best individual is reported first, which changes the memetic runs.
+
 ## TODO
 
 - [x] documentation : document the code in headers source code files.

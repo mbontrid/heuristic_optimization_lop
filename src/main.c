@@ -65,6 +65,9 @@ int main(int argc, char **argv) {
   for (size_t i = 0; i < mat_cost_dim; ++i)
     for (size_t j = 0; j < mat_cost_dim; ++j)
       Seed += (long int)cost_mat_2d[mat_cost_dim * i + j];
+  if (arguments.seed > 0) {
+    Seed = arguments.seed;
+  }
   PVERB("Seed used to initialize RNG: %ld.\n", Seed);
 
   // ----------------------------------------------------------
@@ -78,6 +81,12 @@ int main(int argc, char **argv) {
 
   t_delta_cost cost = computeCost(&lop, sol_1d);
 
+  // The measured time and the time limit start here for all the algorithms.
+  set_result_clock();
+  if (arguments.time_limit > 0) {
+    set_time_limit(arguments.time_limit);
+  }
+
   if (arguments.algo == VND) {
 
     PVERB("Running variable neighborhood descent algorithm with pivot rule %s "
@@ -85,20 +94,17 @@ int main(int argc, char **argv) {
           arguments.vnd.pivot_rule == FIRST ? "first" : "best",
           arguments.vnd.n_neighb);
 
-    set_result_clock();
     cost += vnd_lop(&lop, sol_1d, &arguments.vnd);
 
   } else if (arguments.algo == ILS) {
 
     PVERB("Running iterated local search algorithm\n");
 
-    set_result_clock();
     cost += ils(&lop, sol_1d, cost, &arguments.ils, &arguments.vnd);
 
   } else if (arguments.algo == MEMETIC) {
 
     PVERB("Running memetic algorithm\n");
-    set_result_clock();
     cost = memetic(&lop, sol_1d, &arguments.memetic, &arguments.vnd);
   }
 

@@ -56,6 +56,15 @@ static struct argp_option options[] = {
     {"meme_cross_rate", KEY_MEMETIC_CROSS_RATE, "FLOAT", 0,
      "Crossover rate in the memetic algorithms."
      "Default:0.5"},
+    {"seed", KEY_SEED, "INT", 0,
+     "Seed of the random number generator, in [1, 2147483646]. Default : "
+     "computed from the instance"},
+    {"time_limit", KEY_TIME_LIMIT, "FLOAT", 0,
+     "CPU time limit in seconds. The best solution found is then returned. "
+     "Default : no limit"},
+    {"target", KEY_TARGET, "COST", 0,
+     "Stop as soon as a solution of at least this cost is found (ils and "
+     "memetic). Default : no target"},
     {0},
 };
 
@@ -171,6 +180,22 @@ static error_t parse_opt(int key, char *arg, struct argp_state *state) {
     args->memetic.cross_rate = strtof(arg, NULL);
     DPRINTF("Memetic crossover rate set to %f\n", args->memetic.cross_rate);
     break;
+  case KEY_SEED:
+    args->seed = strtol(arg, NULL, 10);
+    if (args->seed < 1 || args->seed >= IM) {
+      argp_error(state, "Invalid seed: %s", arg);
+    }
+    break;
+  case KEY_TIME_LIMIT:
+    args->time_limit = strtod(arg, NULL);
+    // below 1e-6 the timer would be disabled.
+    if (!(args->time_limit >= 1e-6)) {
+      argp_error(state, "Invalid time limit: %s", arg);
+    }
+    break;
+  case KEY_TARGET:
+    args->target = (t_cost)strtoul(arg, NULL, 10);
+    break;
   case ARGP_KEY_ARG:
     if (!args->is_pos_arg) {
       argp_usage(state);
@@ -202,6 +227,9 @@ void init_arguments(struct arguments *args) {
   args->pos_args[0] = NULL;
   args->verbose = false;
   args->result = false;
+  args->seed = 0;
+  args->time_limit = 0;
+  args->target = 0;
   args->instance_file = "data/input/instances/N-be75eec_150";
   // args->out_file = "data/output/benchmark.csv";
   args->vnd.n_neighb = 0;
@@ -258,6 +286,9 @@ void set_result_clock() { result_clock = clock(); }
 
 void result_printer(const t_cost cost, const size_t *const sol,
                     const size_t sol_size, const bool force) {
+  if (arguments.target > 0 && cost >= arguments.target) {
+    request_interrupt();
+  }
   if (is_print_result() || force) {
     print_result(cost, get_elapsed_s(result_clock), sol, sol_size);
   }

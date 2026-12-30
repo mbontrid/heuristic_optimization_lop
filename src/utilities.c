@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/time.h>
 #include <time.h>
 
 #include "utilities.h"
@@ -39,6 +40,19 @@ static void handle_interrupt(int signal_number) {
 void install_interrupt_handler(void) {
   signal(SIGINT, handle_interrupt);
   signal(SIGTERM, handle_interrupt);
+  signal(SIGPROF, handle_interrupt); // sent at the end of the time limit.
+}
+
+void request_interrupt(void) { g_interrupt_requested = 1; }
+
+void set_time_limit(const double seconds) {
+  const time_t whole_seconds = (time_t)seconds;
+  const struct itimerval timer = {
+      .it_value = {.tv_sec = whole_seconds,
+                   .tv_usec = (suseconds_t)((seconds - whole_seconds) * 1e6)}};
+  if (setitimer(ITIMER_PROF, &timer, NULL) != 0) {
+    fatal("set_time_limit: invalid time limit.");
+  }
 }
 
 bool is_interrupt_requested(void) { return g_interrupt_requested != 0; }
