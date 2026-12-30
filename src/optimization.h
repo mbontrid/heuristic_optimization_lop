@@ -132,6 +132,22 @@ size_t get_n_inserts(const size_t size);
 size_t get_n_exchange(const size_t size);
 
 /**
+ * @brief Precompute the matrix of cost differences between each pair of
+ * elements. Must be called once per instance, before cost_delta_exchange and
+ * cost_delta_insert. Replaces the previous matrix if there is one.
+ *
+ * @param cost_mat_2d Cost matrix of the LOP. Cells must fit in an int.
+ * @param size shape (size, size) of cost_mat_2d.
+ */
+void init_diff_matrix(const t_mat_cell *restrict const cost_mat_2d,
+                      const size_t size);
+
+/**
+ * @brief Free the matrix allocated by init_diff_matrix.
+ */
+void free_diff_matrix(void);
+
+/**
  * @brief Compute the best or first cost difference in all possible neighborhood
  * modifications by transpose. the initial solution is directly modified
  * accoding the the cost difference found.
@@ -151,6 +167,7 @@ t_delta_cost cost_delta_transpose(const t_mat_cell *restrict const cost_mat_2d,
  * @brief Compute the best or first cost difference in all possible neighborhood
  * modifications by exchange. the initial solution is directly modified accoding
  * the the cost difference found.
+ * O(n^2) for the whole neighborhood. init_diff_matrix must be called before.
  *
  * @param cost_mat_2d Cost matrix of the LOP
  * @param sol_1d Initial ordering (solution) of the LOP to be modified.
@@ -165,8 +182,9 @@ t_delta_cost cost_delta_exchange(const t_mat_cell *restrict const cost_mat_2d,
                                  const bool is_first);
 /**
  * @brief Compute the best or first cost difference in all possible neighborhood
- * modifications by exchange. the initial solution is directly modified accoding
+ * modifications by insert. the initial solution is directly modified accoding
  * the the cost difference found.
+ * O(n^2) for the whole neighborhood. init_diff_matrix must be called before.
  *
  * @param cost_mat_2d Cost matrix of the LOP
  * @param sol_1d Initial ordering (solution) of the LOP to be modified.

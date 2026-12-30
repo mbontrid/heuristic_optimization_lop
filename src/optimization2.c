@@ -497,7 +497,7 @@ memetic(const t_cost *const cost_mat, size_t *const sol_1d, size_t size,
   ///////////////////////////////
 
   PVERB("Populating initial population\n");
-  memcpy(&pop_2d[0], sol_1d, size);
+  memcpy(&pop_2d[0], sol_1d, size * sizeof(*pop_2d));
   pop_cost_1d[0] = computeCost(cost_mat, sol_1d, size);
   populate(cost_mat, pop_2d, pop_cost_1d, size, n_population, 1, pivot_rule,
            n_neighb_vn, fptr_delta_neigh_explaration);

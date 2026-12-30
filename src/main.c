@@ -65,6 +65,9 @@ int main(int argc, char **argv) {
       Seed += (long int)cost_mat_2d[mat_cost_dim * i + j];
   PVERB("Seed used to initialize RNG: %ld.\n", Seed);
 
+  // needed by the exchange and insert neighborhoods.
+  init_diff_matrix(cost_mat_2d, mat_cost_dim);
+
   // ----------------------------------------------------------
   // lop measurement
   // ------------------------------------------------------------
@@ -124,6 +127,7 @@ int main(int argc, char **argv) {
   // most important assert
   assert(cost == computeCost(cost_mat_2d, sol_1d, mat_cost_dim));
 
+  free_diff_matrix();
   free(sol_1d);
   free((size_t *const)cost_mat_2d);
   return 0;

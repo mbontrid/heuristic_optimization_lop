@@ -245,31 +245,79 @@ size_t get_n_exchange(const size_t size) {
   return size * (size - 1) / 2;
 }
 
+// diff_mat_2d[size * a + b] = cost[b][a] - cost[a][b]: cost delta when the
+// element a goes from directly before b to directly after b.
+static int *diff_mat_2d = NULL;
+
+void init_diff_matrix(const t_mat_cell *restrict const cost_mat_2d,
+                      const size_t size) {
+  free_diff_matrix();
+  diff_mat_2d = malloc(size * size * sizeof(*diff_mat_2d));
+  if (!diff_mat_2d) {
+    fatal("init_diff_matrix: out of memory.");
+  }
+  for (size_t a = 0; a < size; a++) {
+    for (size_t b = 0; b < size; b++) {
+      diff_mat_2d[size * a + b] =
+          (int)cost_mat_2d[size * b + a] - (int)cost_mat_2d[size * a + b];
+    }
+  }
+}
+
+void free_diff_matrix(void) {
+  free(diff_mat_2d);
+  diff_mat_2d = NULL;
+}
+
 t_delta_cost cost_delta_exchange(const t_mat_cell *restrict const cost_mat_2d,
                                  size_t *const sol_1d, const size_t size,
                                  const bool is_first) {
+  assert(diff_mat_2d);
 
-  t_cost best_delta = 0;
+  t_delta_cost best_delta = 0;
   size_t best_i = 0;
   size_t best_j = 0;
 
-  for (size_t i = 0; i < size - 1; i++) {
-    for (size_t j = i + 1; j < size; j++) {
-      const t_delta_cost cost_delta =
-          cost_if_swap_delta(cost_mat_2d, sol_1d, size, i, j);
+  // to_i_delta_1d[j]: cost delta of moving the element at j to the position i.
+  t_delta_cost *const to_i_delta_1d = malloc(size * sizeof(*to_i_delta_1d));
+  assert(to_i_delta_1d);
 
+  for (size_t i = 0; i + 1 < size; i++) {
+    const int *const diff_i = &diff_mat_2d[size * sol_1d[i]];
+    // cost delta of moving the element at i after all elements in ]i, j[.
+    t_delta_cost i_forward_delta = 0;
+
+    for (size_t j = i + 1; j < size; j++) {
+      if (i == 0) {
+        // Initialized only when needed, so that finding an early improvement
+        // with the first pivot rule stays cheap.
+        const int *const diff_j = &diff_mat_2d[size * sol_1d[j]];
+        t_delta_cost to_front_delta = 0;
+        for (size_t k = 0; k < j; k++) {
+          to_front_delta -= diff_j[sol_1d[k]];
+        }
+        to_i_delta_1d[j] = to_front_delta;
+      }
+
+      const t_delta_cost cost_delta = to_i_delta_1d[j] + i_forward_delta;
       if (cost_delta > best_delta) {
         best_delta = cost_delta;
         best_i = i;
         best_j = j;
         if (is_first) {
-          swap(sol_1d, best_i, best_j);
-          return best_delta;
+          goto end;
         }
       }
+
+      const int diff_ij = diff_i[sol_1d[j]];
+      i_forward_delta += diff_ij;
+      // for the next i, j does not have to go over the element at i anymore.
+      to_i_delta_1d[j] -= diff_ij;
     }
   }
 
+end:
+  free(to_i_delta_1d);
   assert(best_delta ==
          cost_if_swap_delta(cost_mat_2d, sol_1d, size, best_i, best_j));
   assert(get_max_array(sol_1d, size) < size);
@@ -313,62 +361,68 @@ t_delta_cost cost_delta_transpose(const t_mat_cell *restrict const cost_mat_2d,
 t_delta_cost cost_delta_insert(const t_mat_cell *restrict const cost_mat_2d,
                                size_t *const sol_1d, const size_t size,
                                const bool is_first) {
-
-  t_delta_cost best_delta = 0;
-  t_delta_cost construction_cost_delta = 0;
-  size_t *const constructive_sol_1d = malloc(size * sizeof(size_t));
-  memcpy(constructive_sol_1d, sol_1d, size * sizeof(size_t));
-  size_t *const best_sol_1d = malloc(size * sizeof(best_sol_1d));
-  memcpy(best_sol_1d, sol_1d, size * sizeof(best_sol_1d));
+  assert(diff_mat_2d);
 
 #ifndef NDEBUG
-  t_cost assert_cost_before =
-      computeCost(cost_mat_2d, constructive_sol_1d, size);
+  const t_cost assert_cost_before = computeCost(cost_mat_2d, sol_1d, size);
 #endif
+
+  t_delta_cost best_delta = 0;
+  size_t best_from = 0;
+  size_t best_to = 0;
+
   /*
-   * As insertions from i to j includes all insertions from i to j-n (n<i) and
-   * ar simple swap until j, the number of insertions can be greatly reduced and
-   * calculated by cost difference.
+   * An insertion from i to j is an insertion from i to the neighbor of j,
+   * followed by one transpose. Each candidate therefore only costs one addition.
    */
   for (size_t i = 0; i < size; i++) {
-    for (size_t j = 0; j < size; j++) {
-      if (i == j) {
-        // reset the constructive solution and the cost delta for the next i.
-        memcpy(constructive_sol_1d, sol_1d, size * sizeof(size_t));
-        construction_cost_delta = 0;
+    const int *const diff_i = &diff_mat_2d[size * sol_1d[i]];
 
-      } else if (i != j + 1) {
-        // i != j + 1 avoid to redundant swap of adjacent element, which is a
-        // transpose and already tested in cost_delta_transpose.
-
-        // calculating the cost difference of the swap.
-        construction_cost_delta +=
-            cost_if_swap_delta(cost_mat_2d, constructive_sol_1d, size, i, j);
-
-        swap(constructive_sol_1d, i, j);
-
-        // if the intermediate solution is better than the best:
-        if (construction_cost_delta > best_delta) {
-          memcpy(best_sol_1d, constructive_sol_1d, size * sizeof(size_t));
-          best_delta = construction_cost_delta;
-          if (is_first) {
-            i = size;
-            break;
-          }
+    // move the element at i toward the front.
+    t_delta_cost cost_delta = 0;
+    for (size_t j = i; j-- > 0;) {
+      cost_delta -= diff_i[sol_1d[j]];
+      if (cost_delta > best_delta) {
+        best_delta = cost_delta;
+        best_from = i;
+        best_to = j;
+        if (is_first) {
+          goto end;
         }
       }
     }
-    memcpy(constructive_sol_1d, sol_1d, size * sizeof(size_t));
-    construction_cost_delta = 0;
+
+    // move the element at i toward the back.
+    cost_delta = 0;
+    for (size_t j = i + 1; j < size; j++) {
+      cost_delta += diff_i[sol_1d[j]];
+      if (cost_delta > best_delta) {
+        best_delta = cost_delta;
+        best_from = i;
+        best_to = j;
+        if (is_first) {
+          goto end;
+        }
+      }
+    }
   }
 
-  memcpy(sol_1d, best_sol_1d, size * sizeof(sol_1d));
+end:
+  if (best_delta > 0) {
+    // apply the insertion by shifting the elements in between.
+    const size_t moved = sol_1d[best_from];
+    if (best_from < best_to) {
+      memmove(&sol_1d[best_from], &sol_1d[best_from + 1],
+              (best_to - best_from) * sizeof(*sol_1d));
+    } else {
+      memmove(&sol_1d[best_to + 1], &sol_1d[best_to],
+              (best_from - best_to) * sizeof(*sol_1d));
+    }
+    sol_1d[best_to] = moved;
+  }
+
   assert(best_delta == (t_delta_cost)computeCost(cost_mat_2d, sol_1d, size) -
                            (t_delta_cost)assert_cost_before);
-
-  free(constructive_sol_1d);
-  free(best_sol_1d);
-
   return best_delta;
 }
 
