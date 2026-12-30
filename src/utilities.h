@@ -52,29 +52,11 @@ enum pivot_enum {
   FIRST = true,
 };
 
-enum neighb_enum {
-  TRANSPOSE,
-  INSERT,
-  EXCHANGE,
-};
-
-enum start_enum {
-  RANDOM,
-  C_AND_W,
-};
-
 enum algo_enum {
   ILS,
   MEMETIC,
   VND,
 };
-
-typedef size_t *(*t_fptr_sol_start)(const t_mat_cell *restrict const CostMat,
-                                    size_t size);
-
-typedef t_delta_cost (*t_fptr_delta_neigh_exploration)(
-    const t_mat_cell *const cost_mat_2d, size_t *const sol_1d, size_t size,
-    bool is_first);
 
 t_mat_cell **createMatrixx(size_t i);
 int rand0N(int limit);

@@ -26,39 +26,48 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "arg_parser.h"
 #include "optimization.h"
 #include "utilities.h"
 
-#ifdef __MINGW32__
-#include <float.h>
-#define MAX_FLOAT FLT_MAX
-#else
-#define MAX_FLOAT MAXFLOAT
-#endif
+t_lop lop_create(t_mat_cell *const cost_mat_2d, const size_t size) {
+  int *const diff_mat_2d = malloc(size * size * sizeof(*diff_mat_2d));
+  if (!diff_mat_2d) {
+    fatal("lop_create: out of memory.");
+  }
+  for (size_t a = 0; a < size; a++) {
+    for (size_t b = 0; b < size; b++) {
+      diff_mat_2d[size * a + b] =
+          (int)cost_mat_2d[size * b + a] - (int)cost_mat_2d[size * a + b];
+    }
+  }
+  return (t_lop){
+      .cost_mat_2d = cost_mat_2d, .diff_mat_2d = diff_mat_2d, .size = size};
+}
 
-extern struct arguments arguments;
+void lop_free(t_lop *const lop) {
+  free(lop->cost_mat_2d);
+  free(lop->diff_mat_2d);
+  *lop = (t_lop){0};
+}
 
-t_cost computeCost(const t_mat_cell *restrict const cost_mat_2d,
-                   const size_t *const lo, const size_t size) {
-  // #ifndef NDEBUG
-  //   DPRINTF("executing computeCost with vector: \n");
-  //   print_array_1d(lo, size);
-  // #endif
+t_cost computeCost(const t_lop *const lop, const size_t *const sol_1d) {
+  const t_mat_cell *const cost_mat_2d = lop->cost_mat_2d;
+  const size_t size = lop->size;
 
   t_cost sum = 0;
   /* Diagonal value are not considered */
   for (size_t h = 0; h < size; h++)
     for (size_t k = h + 1; k < size; k++) {
-      sum += cost_mat_2d[size * lo[h] + lo[k]];
+      sum += cost_mat_2d[size * sol_1d[h] + sol_1d[k]];
     }
   return sum;
 }
 
-long int get_cost_diff_with_shuffle(const t_mat_cell *const cost_mat_2d,
+long int get_cost_diff_with_shuffle(const t_lop *const lop,
                                     const size_t *const sol,
-                                    const size_t *const neighb_delta,
-                                    const size_t size) {
+                                    const size_t *const neighb_delta) {
+  const t_mat_cell *const cost_mat_2d = lop->cost_mat_2d;
+  const size_t size = lop->size;
   DPRINTF("executing... \n");
 
   long int cost_diff = 0;
@@ -103,8 +112,8 @@ long int get_cost_diff_with_shuffle(const t_mat_cell *const cost_mat_2d,
   size_t *new_sol_ndebug = malloc(size * sizeof(size_t));
   assert(new_sol_ndebug);
   array_apply_shuffle(new_sol_ndebug, neighb_delta, sol, size);
-  t_cost cost_assert = computeCost(cost_mat_2d, sol, size);
-  t_cost new_cost_assert = computeCost(cost_mat_2d, new_sol_ndebug, size);
+  t_cost cost_assert = computeCost(lop, sol);
+  t_cost new_cost_assert = computeCost(lop, new_sol_ndebug);
   assert(cost_assert + cost_diff == new_cost_assert);
   free(new_sol_ndebug);
   DPRINTF("cost_diff computed : %ld\n", cost_diff);
@@ -113,10 +122,11 @@ long int get_cost_diff_with_shuffle(const t_mat_cell *const cost_mat_2d,
   return cost_diff;
 }
 
-t_delta_cost cost_if_swap_delta(const t_mat_cell *restrict const cost_mat_2d,
-                                const size_t *restrict const sol_1d,
-                                const size_t size, const size_t i,
+t_delta_cost cost_if_swap_delta(const t_lop *const lop,
+                                const size_t *const sol_1d, const size_t i,
                                 const size_t j) {
+  const t_mat_cell *const cost_mat_2d = lop->cost_mat_2d;
+  const size_t size = lop->size;
 
   assert(cost_mat_2d);
   assert(sol_1d);
@@ -149,48 +159,30 @@ t_delta_cost cost_if_swap_delta(const t_mat_cell *restrict const cost_mat_2d,
     delta -= cost_mat_2d[middle_row_offset + right_sol];
   }
 
-  // #ifndef NDEBUG
-  //   const t_cost sol_cost = computeCost(cost_mat_2d, sol_1d, size);
-  //   size_t *const new_sol_assert = malloc(size * sizeof(size_t));
-  //   assert(new_sol_assert);
-  //   memcpy(new_sol_assert, sol_1d, size * sizeof(size_t));
-  //   swap(new_sol_assert, i, j);
-  //   const t_cost new_sol_assert_cost =
-  //       computeCost(cost_mat_2d, new_sol_assert, size);
-  //   assert((long int)sol_cost + delta == (long int)new_sol_assert_cost);
-  //   free(new_sol_assert);
-  // #endif
-
   return delta;
 }
 
-t_delta_cost rand_swaps_with_delta(const t_cost *restrict const cost_mat,
-                                   size_t *restrict const array,
-                                   const size_t size, const float rate) {
+t_delta_cost rand_swaps_with_delta(const t_lop *const lop, size_t *const sol_1d,
+                                   const float rate) {
   assert(rate >= 0); // rate can be greater than 1. But it would be wise to just
                      // generate a new solution.
-  assert(array);
+  assert(sol_1d);
 #ifndef NDEBUG
-  size_t *const assert_old_sol = malloc(size * sizeof(size_t));
-  memcpy(assert_old_sol, array, size * sizeof(size_t));
+  const t_cost assert_cost_before = computeCost(lop, sol_1d);
 #endif
 
   t_delta_cost delta = 0;
-  const size_t n_mutate = (size_t)(rate * size);
-  for (size_t i = 0; i < n_mutate; i++) {
-    size_t j = randInt(0, size - 1);
-    size_t k = randInt(0, size - 1);
-    delta += cost_if_swap_delta(cost_mat, array, size, j, k);
-    swap(array, j, k);
+  const size_t n_swaps = (size_t)(rate * lop->size);
+  for (size_t n = 0; n < n_swaps; n++) {
+    const size_t i = randInt(0, lop->size - 1);
+    const size_t j = randInt(0, lop->size - 1);
+    delta += cost_if_swap_delta(lop, sol_1d, i, j);
+    swap(sol_1d, i, j);
   }
 
-  assert(get_max_array(array, size) < size);
-#ifndef NDEBUG
-  assert(delta ==
-         (t_delta_cost)computeCost(cost_mat, array, size) -
-             (t_delta_cost)computeCost(cost_mat, assert_old_sol, size));
-  free(assert_old_sol);
-#endif
+  assert(get_max_array(sol_1d, lop->size) < lop->size);
+  assert(delta == (t_delta_cost)computeCost(lop, sol_1d) -
+                      (t_delta_cost)assert_cost_before);
   return delta;
 }
 
@@ -245,34 +237,10 @@ size_t get_n_exchange(const size_t size) {
   return size * (size - 1) / 2;
 }
 
-// diff_mat_2d[size * a + b] = cost[b][a] - cost[a][b]: cost delta when the
-// element a goes from directly before b to directly after b.
-static int *diff_mat_2d = NULL;
-
-void init_diff_matrix(const t_mat_cell *restrict const cost_mat_2d,
-                      const size_t size) {
-  free_diff_matrix();
-  diff_mat_2d = malloc(size * size * sizeof(*diff_mat_2d));
-  if (!diff_mat_2d) {
-    fatal("init_diff_matrix: out of memory.");
-  }
-  for (size_t a = 0; a < size; a++) {
-    for (size_t b = 0; b < size; b++) {
-      diff_mat_2d[size * a + b] =
-          (int)cost_mat_2d[size * b + a] - (int)cost_mat_2d[size * a + b];
-    }
-  }
-}
-
-void free_diff_matrix(void) {
-  free(diff_mat_2d);
-  diff_mat_2d = NULL;
-}
-
-t_delta_cost cost_delta_exchange(const t_mat_cell *restrict const cost_mat_2d,
-                                 size_t *const sol_1d, const size_t size,
+t_delta_cost cost_delta_exchange(const t_lop *const lop, size_t *const sol_1d,
                                  const bool is_first) {
-  assert(diff_mat_2d);
+  const int *const diff_mat_2d = lop->diff_mat_2d;
+  const size_t size = lop->size;
 
   t_delta_cost best_delta = 0;
   size_t best_i = 0;
@@ -318,17 +286,16 @@ t_delta_cost cost_delta_exchange(const t_mat_cell *restrict const cost_mat_2d,
 
 end:
   free(to_i_delta_1d);
-  assert(best_delta ==
-         cost_if_swap_delta(cost_mat_2d, sol_1d, size, best_i, best_j));
+  assert(best_delta == cost_if_swap_delta(lop, sol_1d, best_i, best_j));
   assert(get_max_array(sol_1d, size) < size);
 
   swap(sol_1d, best_i, best_j);
   return best_delta;
 }
 
-t_delta_cost cost_delta_transpose(const t_mat_cell *restrict const cost_mat_2d,
-                                  size_t *const sol_1d, const size_t size,
+t_delta_cost cost_delta_transpose(const t_lop *const lop, size_t *const sol_1d,
                                   const bool is_first) {
+  const size_t size = lop->size;
   assert(get_max_array(sol_1d, size) < size);
   t_delta_cost best_delta = 0;
   size_t best_i = 0;
@@ -338,8 +305,7 @@ t_delta_cost cost_delta_transpose(const t_mat_cell *restrict const cost_mat_2d,
 
   for (size_t i = 0; i < size; i++) {
     const size_t j = (i + 1) % size;
-    const t_delta_cost cost_delta =
-        cost_if_swap_delta(cost_mat_2d, sol_1d, size, i, j);
+    const t_delta_cost cost_delta = cost_if_swap_delta(lop, sol_1d, i, j);
 
     if (cost_delta > best_delta) {
       best_delta = cost_delta;
@@ -350,21 +316,20 @@ t_delta_cost cost_delta_transpose(const t_mat_cell *restrict const cost_mat_2d,
       }
     }
   }
-  assert(best_delta ==
-         cost_if_swap_delta(cost_mat_2d, sol_1d, size, best_i, best_j));
+  assert(best_delta == cost_if_swap_delta(lop, sol_1d, best_i, best_j));
   assert(get_max_array(sol_1d, size) < size);
 
   swap(sol_1d, best_i, best_j);
   return best_delta;
 }
 
-t_delta_cost cost_delta_insert(const t_mat_cell *restrict const cost_mat_2d,
-                               size_t *const sol_1d, const size_t size,
+t_delta_cost cost_delta_insert(const t_lop *const lop, size_t *const sol_1d,
                                const bool is_first) {
-  assert(diff_mat_2d);
+  const int *const diff_mat_2d = lop->diff_mat_2d;
+  const size_t size = lop->size;
 
 #ifndef NDEBUG
-  const t_cost assert_cost_before = computeCost(cost_mat_2d, sol_1d, size);
+  const t_cost assert_cost_before = computeCost(lop, sol_1d);
 #endif
 
   t_delta_cost best_delta = 0;
@@ -373,7 +338,8 @@ t_delta_cost cost_delta_insert(const t_mat_cell *restrict const cost_mat_2d,
 
   /*
    * An insertion from i to j is an insertion from i to the neighbor of j,
-   * followed by one transpose. Each candidate therefore only costs one addition.
+   * followed by one transpose. Each candidate therefore only costs one
+   * addition.
    */
   for (size_t i = 0; i < size; i++) {
     const int *const diff_i = &diff_mat_2d[size * sol_1d[i]];
@@ -421,20 +387,20 @@ end:
     sol_1d[best_to] = moved;
   }
 
-  assert(best_delta == (t_delta_cost)computeCost(cost_mat_2d, sol_1d, size) -
+  assert(best_delta == (t_delta_cost)computeCost(lop, sol_1d) -
                            (t_delta_cost)assert_cost_before);
   return best_delta;
 }
 
-size_t *sol_start_random(const t_mat_cell *const mat, size_t n_columns) {
+size_t *sol_start_random(const t_lop *const lop) {
   DPRINTF("executing sol_start_random\n");
 
-  size_t *new_random_vector = generate_rand_no_rep_array(n_columns);
-
-  return new_random_vector;
+  return generate_rand_no_rep_array(lop->size);
 }
 
-size_t *sol_start_cw(const t_mat_cell *const cost_mat_2d, size_t size) {
+size_t *sol_start_cw(const t_lop *const lop) {
+  const t_mat_cell *const cost_mat_2d = lop->cost_mat_2d;
+  const size_t size = lop->size;
   DPRINTF("executing sol_start_c_and_w\n");
 
   t_mat_cell *sum_row_2d = prefix_sum_per_row_2d(cost_mat_2d, size, size);
@@ -479,69 +445,52 @@ size_t *sol_start_cw(const t_mat_cell *const cost_mat_2d, size_t size) {
   return new_best_start_1d;
 }
 
-t_delta_cost lop_iter_impr(
-    const t_mat_cell *const cost_mat_2d, const size_t mat_cost_dim,
-    size_t *const sol_1d, const enum pivot_enum pivot_rule,
-    const t_fptr_delta_neigh_exploration fptr_cost_delta_neig_exploration) {
+t_delta_cost lop_iter_impr(const t_lop *const lop, size_t *const sol_1d,
+                           const enum pivot_enum pivot_rule,
+                           const t_fptr_neighb fptr_neighb) {
 
 #ifndef NDEBUG
-  const t_cost assert_cost_before =
-      computeCost(cost_mat_2d, sol_1d, mat_cost_dim);
+  const t_cost assert_cost_before = computeCost(lop, sol_1d);
 #endif
 
-  size_t *const new_sol_1d = malloc(mat_cost_dim * sizeof(size_t));
-  memcpy(new_sol_1d, sol_1d, mat_cost_dim * sizeof(size_t));
-
-  t_delta_cost delta_total = 0;
-  t_delta_cost neighb_delta = fptr_cost_delta_neig_exploration(
-      cost_mat_2d, new_sol_1d, mat_cost_dim, pivot_rule);
-
-  while (neighb_delta) {
-    delta_total += neighb_delta;
-    memcpy(sol_1d, new_sol_1d, mat_cost_dim * sizeof(size_t));
-
-    neighb_delta = fptr_cost_delta_neig_exploration(cost_mat_2d, new_sol_1d,
-                                                    mat_cost_dim, pivot_rule);
+  // The neighborhood functions modify sol_1d only if there is an improvement.
+  t_delta_cost total_delta = 0;
+  t_delta_cost delta;
+  while ((delta = fptr_neighb(lop, sol_1d, pivot_rule)) > 0) {
+    total_delta += delta;
   }
-  assert(delta_total ==
-         computeCost(cost_mat_2d, sol_1d, mat_cost_dim) - assert_cost_before);
 
-  free(new_sol_1d);
-  return delta_total;
+  assert(total_delta == (t_delta_cost)computeCost(lop, sol_1d) -
+                            (t_delta_cost)assert_cost_before);
+  return total_delta;
 }
 
-t_delta_cost vnd_lop(
-    const t_mat_cell *const cost_mat_2d, const size_t mat_cost_dim,
-    size_t *const sol_1d, const enum pivot_enum pivot_rule,
-    const t_fptr_delta_neigh_exploration *const fptr_delta_neigh_exploration,
-    const ushort n_neighb_vnd) {
+t_delta_cost vnd_lop(const t_lop *const lop, size_t *const sol_1d,
+                     const t_vnd_params *const params) {
 
 #ifndef NDEBUG
-  t_cost assert_cost_before = computeCost(cost_mat_2d, sol_1d, mat_cost_dim);
+  const t_cost assert_cost_before = computeCost(lop, sol_1d);
 #endif
 
-  t_delta_cost cost_delta = 0;
-  ushort neigb_vnd = 0;
-  // try all neighborhood methods in order and start again if there is
-  // improvement.
-  while (neigb_vnd < n_neighb_vnd && !is_interrupt_requested()) {
+  t_delta_cost total_delta = 0;
+  size_t neighb = 0;
+  // try all neighborhoods in order and start again if there is an improvement.
+  while (neighb < params->n_neighb && !is_interrupt_requested()) {
+    const t_delta_cost delta = lop_iter_impr(lop, sol_1d, params->pivot_rule,
+                                             params->neighb_1d[neighb]);
+    assert(delta >= 0);
+    total_delta += delta;
 
-    const t_delta_cost new_delta =
-        lop_iter_impr(cost_mat_2d, mat_cost_dim, sol_1d, pivot_rule,
-                      fptr_delta_neigh_exploration[neigb_vnd]);
-    cost_delta += new_delta;
-    assert(new_delta >= 0);
-
-    if (new_delta && neigb_vnd > 0) {
-      neigb_vnd = 0;
-      // PVERB("Found a new optimization of %d with neighborhood method %u\n",
-      //       new_delta, k_neighb);
+    // The first neighborhood is already at its local optimum, no need to
+    // restart from it.
+    if (delta > 0 && neighb > 0) {
+      neighb = 0;
     } else {
-      // PVERB("No improvement with neighborhood method %u\n", k_neighb);
-      neigb_vnd++;
+      neighb++;
     }
   }
-  assert(cost_delta ==
-         computeCost(cost_mat_2d, sol_1d, mat_cost_dim) - assert_cost_before);
-  return cost_delta;
+
+  assert(total_delta == (t_delta_cost)computeCost(lop, sol_1d) -
+                            (t_delta_cost)assert_cost_before);
+  return total_delta;
 }

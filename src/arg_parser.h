@@ -1,6 +1,7 @@
 #ifndef _ARG_PARSER_H_
 #define _ARG_PARSER_H_
 
+#include "lop_types.h"
 #include "utilities.h"
 #include <argp.h>
 #include <stdbool.h>
@@ -17,27 +18,12 @@ struct arguments {
   bool verbose;
   bool result;
 
-  unsigned short n_neighb_vnd;
-  enum pivot_enum pivot_rule;
-  enum neighb_enum neighb_exploration[10];
-  enum start_enum start_rule;
-
-  t_fptr_delta_neigh_exploration fptr_neighb_exploration[10];
+  enum algo_enum algo;
   t_fptr_sol_start fptr_sol_start;
 
-  enum algo_enum algo;
-
-  float ils_perturb_rate;
-  size_t ils_n_try;
-  t_cost ils_worse;
-
-  size_t memetic_n_population;
-  size_t memetic_n_diversi_try;
-  ushort memetic_n_mean_try;
-  float memetic_cross_rate_mut;
-  size_t memetic_n_offspring;
-  float memetic_mutation_rate;
-  float memetic_cross_rate;
+  t_vnd_params vnd;
+  t_ils_params ils;
+  t_memetic_params memetic;
 };
 
 enum {
