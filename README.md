@@ -241,13 +241,23 @@ The memetic measurement in "Performance and correctness changes" was made before
 
 ## Benchmark of the SLS algorithms (assignment 2)
 
-`analysis/assignment2.py` is a [marimo](https://marimo.io/) notebook that runs all the experiments of the second assignment and analyses them. It needs `cmake` and `uv`, which installs the Python dependencies. The solver is built automatically.
+`analysis/assignment2.py` is a [marimo](https://marimo.io/) notebook that runs all the experiments of the second assignment and analyses them. It needs `cmake`, `uv` (which installs the Python dependencies) and, to tune the parameters, [R](https://www.r-project.org/) with the package [irace](https://mlopez-ibanez.github.io/irace/). The solver is built automatically.
 
 ```bash
-# check that everything works (about one minute, the results are meaningless)
+# install irace (once). USE_BUNDLED_LIBUV avoids the need for libuv-devel.
+mkdir -p "$(Rscript -e 'cat(Sys.getenv("R_LIBS_USER"))')"
+USE_BUNDLED_LIBUV=1 Rscript -e 'install.packages("irace", lib = Sys.getenv("R_LIBS_USER"), repos = "https://cloud.r-project.org")'
+```
+
+```bash
+# check that everything works (one or two minutes, the results are meaningless)
 uv run analysis/assignment2.py --quick
 # complete benchmark, without interface
 uv run analysis/assignment2.py
+# same, with the old grid of parameters instead of irace
+uv run analysis/assignment2.py --tuner grid
+# other cut-off factor than the 500 of the assignment
+uv run analysis/assignment2.py --time-factor 100
 # interactive, in the browser
 uvx marimo edit --sandbox analysis/assignment2.py
 ```
@@ -257,13 +267,37 @@ uvx marimo edit --sandbox analysis/assignment2.py
 | Step | Content |
 | --- | --- |
 | Termination criterion | Average time of a full VND on the instances of size 150, × 500 |
-| Parameters | All combinations of a small grid, on 4 instances. The best ones are used in the next steps |
+| Parameters | irace, 2000 runs per algorithm on separate instances (or a small grid on 4 instances). The best ones are used in the next steps |
 | Deviation | One run per algorithm on each of the 39 instances of size 150 |
 | Correlation | Scatter plot, Pearson and Spearman coefficients |
 | Tests | Wilcoxon signed-rank and paired Student t-test |
 | Run-time distributions | 25 seeds on the first two instances, 10 × the cut-off, for 0.1, 0.25, 0.5 and 1% from the best known |
 
-The tables (CSV) and figures (SVG) are written in `data/output/assignment2/`.
+The tables (CSV) and figures (SVG) are written in `data/output/assignment2/irace/`, or directly in `data/output/assignment2/` with `--tuner grid`, so the results of the two methods can be compared.
+
+The cut-off factor (500 in the assignment) can be changed in the settings or with `--time-factor <n>`. It applies to the tuning and to the final benchmark, and the run-time distributions keep 10 × the cut-off. The results of another factor are written in `data/output/assignment2/factor_<n>/`, so they never replace those of the assignment. `--quick` always uses 10.
+
+### Parameter tuning with irace
+
+irace samples configurations, runs them on more and more instances, drops those that a Friedman test shows to be worse, and samples new ones around the best. The files are in `analysis/irace/`:
+
+| File | Content |
+| --- | --- |
+| `parameters-ils.txt`, `parameters-memetic.txt` | Parameters and their ranges |
+| `scenario.txt` | Options of irace (seed, statistical test) |
+| `target-runner` | Runs one configuration on one instance for irace |
+| `tune.R` | Starts irace and saves the best configurations |
+
+- **Tuned parameters.** ILS: pivoting rule, neighborhoods, initial solution, perturbation rate, acceptance of worse solutions. Memetic: pivoting rule, neighborhoods, size of the population, number of offspring, share made by crossover, crossover rate, mutation rate, generations before a diversification. The crossover operator is not tuned, because the solver has no option to select DPX.
+- **Acceptance of worse solutions** (`ils_worst_pct`) is a percentage of the cost found by a VND on the instance, converted to `--ils_worst`. The costs go from 10^5 to 10^7, so one absolute value cannot suit all the instances.
+- **Separate instances.** Tuning on the instances of the final benchmark would favor the tuned algorithms. The 39 tuning instances are therefore cut out of the instances of size 250, by keeping 150 random rows and the same columns. They come from the same tables as the instances of size 150, so they are similar, but they are different matrices.
+- **Minimized value.** Deviation (%) from the cost of a VND, as the best known solutions of the tuning instances are not known. It is negative when the algorithm is better than the VND.
+- **Duration.** Each run uses the same cut-off as the final benchmark, because a shorter one could favor configurations that are only good at the beginning. 2000 runs per algorithm take about 6 hours in total with 3 workers and a cut-off of 16 s. `--tuning-budget <n>` changes the number of runs (at least 300), and the notebook shows the estimated duration under its settings.
+- **Interruption.** Finished runs are saved in `irace_runs.jsonl`. After an interruption, the same command replays them and continues.
+
+In the output directory, `tuning_*.csv` contains the final configurations (best first), `irace_*.txt` the log of irace and `irace_*.Rdata` its complete results, which can be opened in R with `irace::read_logfile`.
+
+The command line of the solver is built in `analysis/lop_solver.py`, used by both the notebook and `target-runner`.
 
 ### Parallel runs
 

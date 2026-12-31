@@ -1,0 +1,12 @@
+## Options of irace common to all the algorithms. The others (budget, number of
+## parallel runs, files) are given by the notebook through tune.R.
+
+## Same seed, same race: an interrupted tuning is replayed from the saved runs.
+seed = 1234567
+
+## Friedman test: it only uses the ranks inside each instance, so an instance
+## with larger differences does not count more than the others.
+testType = "F-test"
+
+## The algorithms are stochastic: an instance can be used again with a new seed.
+deterministic = 0

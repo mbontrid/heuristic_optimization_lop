@@ -1,0 +1,12 @@
+# Parameters of the ILS tuned by irace.
+# The names and values are explained in analysis/lop_solver.py.
+# name             switch                type   values                 condition
+pivot              "--pivot "            c      ("first", "best")
+neighborhoods      "--neighborhoods "    c      ("insert", "exchange", "transpose+insert", "exchange+insert", "transpose+exchange+insert")
+sol_start          "--sol_start "        c      ("c_and_w", "random")
+ils_perturb_rate   "--ils_perturb_rate " r,log  (0.01, 0.5)
+ils_acceptance     "--ils_acceptance "   c      ("better", "worse")
+ils_worst_pct      "--ils_worst_pct "    r,log  (0.001, 0.2)           | ils_acceptance == "worse"
+
+[global]
+digits = 4

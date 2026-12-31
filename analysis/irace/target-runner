@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Run one configuration for irace, and print the cost that it minimizes.
+
+Usage: target-runner <configuration> <instance id> <seed> <instance> --name value ...
+
+The settings common to all runs are read from context.json, written by the
+notebook in the current directory. Each finished run is saved, so an interrupted
+tuning does not run it again.
+"""
+
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from lop_solver import best_cost, run_solver, solver_args, solver_seed
+
+_, _, _, seed, instance, *options = sys.argv
+config = {name.removeprefix("--"): v for name, v in zip(options[::2], options[1::2])}
+context = json.loads(Path("context.json").read_text())
+vnd_cost = context["vnd_costs"][Path(instance).name]
+time_limit = context["time_limit"]
+
+# irace stops when a run fails. Without this check it would go on alone for hours
+# if the notebook was killed.
+if not Path(f"/proc/{context['notebook_pid']}").exists():
+    sys.exit("The notebook is not running anymore")
+
+arguments = [
+    "--result",
+    *solver_args(context["algo"], config, vnd_cost),
+    *("--time_limit", f"{time_limit:.4f}"),
+    *("--seed", str(solver_seed(int(seed)))),
+]
+content = json.dumps([context["version"], Path(instance).name, arguments])
+key = hashlib.sha1(content.encode()).hexdigest()
+
+runs_path = Path(context["runs"])
+cost = None
+if runs_path.exists():
+    for line in runs_path.read_text().splitlines():
+        # A line is incomplete if the tuning was killed.
+        if key in line and line.endswith("}"):
+            cost = json.loads(line)["cost"]
+
+if cost is None:
+    trace = run_solver(
+        [context["binary"], "--instance", instance, *arguments],
+        timeout=300 + 20 * time_limit,
+    )
+    cost = best_cost(trace, time_limit)
+    # One write in append mode, as several target-runner share this file.
+    file = os.open(runs_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    os.write(file, ("\n" + json.dumps({"key": key, "cost": cost})).encode())
+    os.close(file)
+
+# Deviation (%) from the cost of a VND. It is negative when it is better.
+print(100 * (vnd_cost - cost) / vnd_cost)

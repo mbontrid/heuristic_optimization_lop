@@ -1,0 +1,25 @@
+pivot,neighborhoods,meme_pop,meme_cross_rate_mut,mean_deviation_pct
+first,insert,10,1.0,0.09789199733634196
+first,insert,25,0.8,0.13130719645144276
+first,"transpose, exchange, insert",25,1.0,0.13677456894224635
+first,insert,25,1.0,0.13852502845632778
+first,insert,10,0.0,0.1576120851761192
+first,insert,10,0.8,0.16643022838173316
+first,insert,25,0.5,0.19175100735494083
+first,insert,10,0.5,0.1936062792311491
+first,"transpose, exchange, insert",25,0.8,0.19895186069150717
+first,insert,25,0.0,0.22494067782158528
+first,"transpose, exchange, insert",25,0.5,0.22871914954436615
+first,"transpose, exchange, insert",10,0.5,0.24207228156528182
+first,"transpose, exchange, insert",10,1.0,0.25939127391619865
+first,"transpose, exchange, insert",10,0.8,0.2699019499744564
+first,"transpose, exchange, insert",25,0.0,0.2923141478129068
+first,"transpose, exchange, insert",10,0.0,0.3352954785264743
+first,exchange,25,1.0,0.38937798946750324
+first,exchange,10,0.8,0.4116540638044939
+first,exchange,10,1.0,0.43748546124206616
+first,exchange,25,0.8,0.45869013287054206
+first,exchange,25,0.5,0.5346727663223587
+first,exchange,10,0.5,0.7522801130166213
+first,exchange,25,0.0,0.9187742505479937
+first,exchange,10,0.0,1.0474993786753235

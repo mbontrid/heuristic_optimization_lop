@@ -11,7 +11,7 @@
 
 import marimo
 
-__generated_with = "0.26.0"
+__generated_with = "0.25.2"
 app = marimo.App(width="medium", app_title="LOP: SLS benchmark")
 
 
@@ -22,8 +22,9 @@ def _():
     import json
     import os
     import random
-    import re
+    import signal
     import subprocess
+    import sys
     import zlib
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from pathlib import Path
@@ -34,6 +35,11 @@ def _():
     import pandas as pd
     from scipy import stats
 
+    # The module next to this notebook is found whatever starts the notebook.
+    if str(Path(__file__).resolve().parent) not in sys.path:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import lop_solver
+
     return (
         Path,
         ThreadPoolExecutor,
@@ -41,13 +47,14 @@ def _():
         hashlib,
         itertools,
         json,
+        lop_solver,
         mo,
         np,
         os,
         pd,
         plt,
         random,
-        re,
+        signal,
         stats,
         subprocess,
         zlib,
@@ -63,8 +70,9 @@ def _(mo):
     **iterated local search (ILS)** and the **memetic algorithm** on the
     instances of size 150:
 
-    1. termination criterion: average time of a full VND × 500;
-    2. choice of the parameters (needed to justify them in the report);
+    1. termination criterion: average time of a full VND × 500 (cut-off factor);
+    2. choice of the parameters with [irace](https://mlopez-ibanez.github.io/irace/)
+       (needed to justify them in the report);
     3. one run per algorithm and instance, relative percentage deviation;
     4. correlation plot;
     5. statistical tests;
@@ -86,7 +94,7 @@ def _(mo):
     return
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(Path, mo, os):
     def count_physical_cores() -> int:
         """Two threads of the same core slow each other down, so count cores."""
@@ -112,18 +120,45 @@ def _(Path, mo, os):
         value="quick" in cli_args,
         label="Quick mode: only check that everything works, results are meaningless",
     )
+    tuner_ui = mo.ui.dropdown(
+        ["irace", "grid"],
+        value=cli_args.get("tuner") or "irace",
+        label="Choice of the parameters",
+    )
+    budget_ui = mo.ui.number(
+        start=300,  # minimum of irace for these parameters
+        stop=100_000,
+        value=int(cli_args.get("tuning-budget") or 2000),
+        label="irace: number of runs per algorithm",
+    )
+    factor_ui = mo.ui.number(
+        start=1,
+        stop=100_000,
+        step=1,
+        value=int(cli_args.get("time-factor") or 500),
+        label="Cut-off factor: cut-off = VND time × factor (500 in the assignment)",
+    )
     run_button = mo.ui.run_button(label="Run the missing experiments")
-    mo.vstack([workers_ui, quick_ui, run_button])
-    return is_script, quick_ui, run_button, workers_ui
+    mo.vstack([workers_ui, factor_ui, tuner_ui, budget_ui, quick_ui, run_button])
+    return (
+        budget_ui,
+        factor_ui,
+        is_script,
+        quick_ui,
+        run_button,
+        tuner_ui,
+        workers_ui,
+    )
 
 
 @app.cell
-def _(quick_ui, workers_ui):
+def _(budget_ui, factor_ui, quick_ui, tuner_ui, workers_ui):
     N_WORKERS = int(workers_ui.value)
     IS_QUICK = quick_ui.value
+    TUNER = tuner_ui.value
 
     # Values given by the assignment.
-    TIME_FACTOR = 10 if IS_QUICK else 500  # cut-off = VND time * TIME_FACTOR
+    ASSIGNMENT_TIME_FACTOR = 500
     RTD_TIME_FACTOR = 10  # RTD cut-off = cut-off * RTD_TIME_FACTOR
     RTD_REPETITIONS = 5 if IS_QUICK else 25
     RTD_N_INSTANCES = 2
@@ -132,8 +167,12 @@ def _(quick_ui, workers_ui):
     RTD_TARGETS = [0.1, 0.25, 0.5, 1.0]
 
     # Choices made here.
+    # cut-off = VND time * TIME_FACTOR, for the tuning and the final benchmark.
+    TIME_FACTOR = 10 if IS_QUICK else int(factor_ui.value)
     VND_REPETITIONS = 10  # a VND is short, so its time is averaged
-    N_TUNING_INSTANCES = 1 if IS_QUICK else 4
+    N_TUNING_INSTANCES = 1 if IS_QUICK else 4  # only for the grid
+    # The assignment does not limit the tuning, so its budget can be large.
+    IRACE_BUDGET = 300 if IS_QUICK else int(budget_ui.value)
     ALPHA = 0.05
 
     ALGO_COLORS = {"ILS": "#257de0", "Memetic": "#f47230"}
@@ -142,6 +181,8 @@ def _(quick_ui, workers_ui):
         ALGO_COLORS,
         ALGO_STYLES,
         ALPHA,
+        ASSIGNMENT_TIME_FACTOR,
+        IRACE_BUDGET,
         IS_QUICK,
         N_TUNING_INSTANCES,
         N_WORKERS,
@@ -150,21 +191,66 @@ def _(quick_ui, workers_ui):
         RTD_TARGETS,
         RTD_TIME_FACTOR,
         TIME_FACTOR,
+        TUNER,
         VND_REPETITIONS,
     )
 
 
+@app.cell(hide_code=True)
+def _(IRACE_BUDGET, N_WORKERS, TUNER, cutoff, mo):
+    def irace_duration(n_runs):
+        """Estimated duration of n_runs solver runs in irace, as a text.
+
+        Each run lasts until the cut-off, and N_WORKERS runs are done at a time.
+        """
+        minutes = n_runs * cutoff / N_WORKERS / 60
+        if minutes < 1:
+            return "less than 1 min"
+        hours, minutes = divmod(round(minutes), 60)
+        return f"{hours} h {minutes:02d} min" if hours else f"{minutes} min"
+
+    budget_rows = "\n".join(
+        f"| {'**' * (n == IRACE_BUDGET)}{n}{'**' * (n == IRACE_BUDGET)} "
+        f"| {irace_duration(n)} | {irace_duration(2 * n)} |"
+        for n in sorted({500, 1000, 2000, 5000, IRACE_BUDGET})
+    )
+    irace_estimate = mo.md(
+        f"**Estimated duration of irace: {irace_duration(2 * IRACE_BUDGET)}** "
+        f"({N_WORKERS} parallel runs of {cutoff:.2f} s, less if some runs are "
+        "already saved)\n\n"
+        "| Runs per algorithm | One algorithm | ILS and memetic |\n|---|---|---|\n"
+        f"{budget_rows}"
+    )
+    irace_estimate if TUNER == "irace" else None
+    return (irace_duration,)
+
+
 @app.cell
-def _(IS_QUICK, Path, hashlib, subprocess):
+def _(
+    ASSIGNMENT_TIME_FACTOR,
+    IS_QUICK,
+    Path,
+    TIME_FACTOR,
+    TUNER,
+    hashlib,
+    subprocess,
+):
     PROJECT_ROOT = Path(__file__).resolve().parents[1]
     INSTANCES_DIR = PROJECT_ROOT / "data" / "input" / "instances"
     BINARY = PROJECT_ROOT / "build" / "bin" / "lop"
-    OUTPUT_DIR = (
+    # Finished runs are shared by all the settings, but each way of choosing the
+    # parameters and each cut-off factor has its own tables and figures.
+    RUNS_DIR = (
         PROJECT_ROOT
         / "data"
         / "output"
         / ("assignment2_quick" if IS_QUICK else "assignment2")
     )
+    OUTPUT_DIR = RUNS_DIR
+    if not IS_QUICK and TIME_FACTOR != ASSIGNMENT_TIME_FACTOR:
+        OUTPUT_DIR /= f"factor_{TIME_FACTOR}"
+    if TUNER == "irace":
+        OUTPUT_DIR /= "irace"
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
     # All the algorithms are in the same binary: same compiler, same flags.
@@ -187,7 +273,16 @@ def _(IS_QUICK, Path, hashlib, subprocess):
         if fields and "".join(fields[:-1]).endswith("_150"):
             BEST_KNOWN["".join(fields[:-1])] = int(fields[-1])
     INSTANCES = list(BEST_KNOWN)
-    return BEST_KNOWN, BINARY, CODE_VERSION, INSTANCES, INSTANCES_DIR, OUTPUT_DIR
+    return (
+        BEST_KNOWN,
+        BINARY,
+        CODE_VERSION,
+        INSTANCES,
+        INSTANCES_DIR,
+        OUTPUT_DIR,
+        PROJECT_ROOT,
+        RUNS_DIR,
+    )
 
 
 @app.cell
@@ -197,21 +292,18 @@ def _(
     CODE_VERSION,
     INSTANCES_DIR,
     N_WORKERS,
-    OUTPUT_DIR,
+    RUNS_DIR,
     ThreadPoolExecutor,
     as_completed,
     hashlib,
     is_script,
     json,
+    lop_solver,
     mo,
     random,
-    re,
     run_button,
-    subprocess,
     zlib,
 ):
-    RESULT_PATTERN = re.compile(r"RESULT cost=(\d+) time=([0-9.eE+-]+)")
-
     def make_job(instance, args, time_limit=None, target=None, seed_id=None, **labels):
         """Describe one solver run. The labels are kept with the results."""
         command = ["--instance", instance, "--result", *map(str, args)]
@@ -221,7 +313,7 @@ def _(
             command += ["--target", str(target)]
         if seed_id is not None:
             # large and well spread seeds, valid for the solver.
-            seed = zlib.crc32(f"{instance}/{seed_id}".encode()) % 2147483645 + 1
+            seed = lop_solver.solver_seed(zlib.crc32(f"{instance}/{seed_id}".encode()))
             command += ["--seed", str(seed)]
         return {
             "instance": instance,
@@ -234,28 +326,17 @@ def _(
         content = [CODE_VERSION, N_WORKERS, job["command"], repetition]
         return hashlib.sha1(json.dumps(content).encode()).hexdigest()
 
-    def run_solver(job):
+    def run_job(job):
         """Run the solver and return its improvements: [[cost, CPU time], ...]"""
         command = list(job["command"])
         command[1] = str(INSTANCES_DIR / job["instance"])
-        # The solver stops by itself. The timeout only detects a problem.
-        completed = subprocess.run(
-            [BINARY, *command],
-            capture_output=True,
-            text=True,
-            timeout=300 + 20 * (job["time_limit"] or 0),
+        return lop_solver.run_solver(
+            [str(BINARY), *command], timeout=300 + 20 * (job["time_limit"] or 0)
         )
-        trace = [
-            [int(cost), float(time)]
-            for cost, time in RESULT_PATTERN.findall(completed.stdout)
-        ]
-        if completed.returncode != 0 or completed.stderr or not trace:
-            raise RuntimeError(f"Solver failed: {command}\n{completed.stderr}")
-        return trace
 
     def run_stage(name, jobs):
         """Run the jobs that are not saved yet, and return the results of all."""
-        path = OUTPUT_DIR / f"{name}_runs.jsonl"
+        path = RUNS_DIR / f"{name}_runs.jsonl"
         saved = {}
         if path.exists():
             for text in path.read_text().splitlines():
@@ -291,7 +372,7 @@ def _(
         random.Random(0).shuffle(missing)
         executor = ThreadPoolExecutor(max_workers=N_WORKERS)
         try:
-            futures = {executor.submit(run_solver, job): k for k, job in missing}
+            futures = {executor.submit(run_job, job): k for k, job in missing}
             with path.open("a") as file:
                 for future in mo.status.progress_bar(
                     as_completed(futures),
@@ -311,9 +392,7 @@ def _(
     def best_deviation(result):
         """Relative percentage deviation of the best solution found in time."""
         limit = result["time_limit"] or float("inf")
-        costs = [cost for cost, time in result["trace"] if time <= limit]
-        # The first solution is kept if even this one came too late.
-        cost = max(costs, default=result["trace"][0][0])
+        cost = lop_solver.best_cost(result["trace"], limit)
         best_known = BEST_KNOWN[result["instance"]]
         return 100 * (best_known - cost) / best_known
 
@@ -327,7 +406,8 @@ def _(mo):
 
     A full VND (transpose → exchange → insert, first improvement, CW start) is
     run on each instance of size 150. The cut-off is the average time over all
-    these instances, multiplied by 500. All times are **CPU times**, and the VND
+    these instances, multiplied by the cut-off factor of the settings (500 in the
+    assignment). All times are **CPU times**, and the VND
     is measured with the same number of parallel runs as the SLS algorithms.
     """)
     return
@@ -347,11 +427,12 @@ def _(INSTANCES, VND_REPETITIONS, make_job, run_stage):
             for repetition in range(VND_REPETITIONS)
         ],
     )
-    return (vnd_results,)
+    return VND_ARGS, vnd_results
 
 
 @app.cell
 def _(
+    ASSIGNMENT_TIME_FACTOR,
     OUTPUT_DIR,
     RTD_TIME_FACTOR,
     TIME_FACTOR,
@@ -374,10 +455,19 @@ def _(
     )
     vnd_table.to_csv(OUTPUT_DIR / "vnd.csv")
 
+    # The VND is deterministic, so all its repetitions have the same cost.
+    VND_COSTS = {result["instance"]: result["trace"][-1][0] for result in vnd_results}
     vnd_time = vnd_table["time_s"].mean()
     cutoff = round(vnd_time * TIME_FACTOR, 4)
     rtd_cutoff = cutoff * RTD_TIME_FACTOR
-    mo.md(
+    factor_warning = mo.callout(
+        mo.md(
+            f"The cut-off factor is {TIME_FACTOR}, not {ASSIGNMENT_TIME_FACTOR} as "
+            "asked by the assignment."
+        ),
+        kind="warn",
+    )
+    cutoff_table = mo.md(
         f"""
         | | |
         |---|---|
@@ -386,7 +476,12 @@ def _(
         | Cut-off of the run-time distributions (× {RTD_TIME_FACTOR}) | {rtd_cutoff:.1f} s |
         """
     )
-    return cutoff, rtd_cutoff, vnd_table
+    mo.vstack(
+        [cutoff_table]
+        if TIME_FACTOR == ASSIGNMENT_TIME_FACTOR
+        else [factor_warning, cutoff_table]
+    )
+    return VND_COSTS, cutoff, rtd_cutoff, vnd_table
 
 
 @app.cell(hide_code=True)
@@ -394,10 +489,17 @@ def _(mo):
     mo.md(r"""
     ## 2. Choice of the parameters
 
-    All the combinations below are run with the cut-off of the final benchmark,
-    on a few instances spread over the set. The two instances of the run-time
-    distributions are excluded. The combination with the lowest mean deviation is
-    used in the rest of the notebook.
+    Two methods are available, both with the cut-off of the final benchmark:
+
+    - **irace** (default): iterated racing. It samples configurations, drops the
+      bad ones as soon as a Friedman test shows that they are worse, and samples
+      new ones around the best. It is run on **separate instances**: from each
+      matrix of size 250, 150 random rows and the same columns are kept. They
+      come from the same data as the instances of size 150, but none of these is
+      used for the tuning.
+    - **grid**: all the combinations of a small grid, on a few instances of the
+      final benchmark (without the two of the run-time distributions). The
+      combination with the lowest mean deviation is used.
 
     The ILS and memetic stopping rules (`ils_n_try`, `meme_divers_try`) are
     disabled, so that only the cut-off stops the algorithms.
@@ -407,141 +509,284 @@ def _(mo):
 
 @app.cell
 def _(itertools):
-    NEIGHBORHOODS = {
-        "exchange": ["exchange"],
-        "insert": ["insert"],
-        "transpose, exchange, insert": ["transpose", "exchange", "insert"],
-    }
-    NEVER = 10**9
-
+    NEIGHBORHOODS = ["exchange", "insert", "transpose+exchange+insert"]
     ILS_GRID = {
         "pivot": ["first", "best"],
-        "neighborhoods": list(NEIGHBORHOODS),
+        "neighborhoods": NEIGHBORHOODS,
         "ils_perturb_rate": [0.02, 0.05, 0.1, 0.2],
     }
     MEMETIC_GRID = {
         "pivot": ["first"],
-        "neighborhoods": list(NEIGHBORHOODS),
+        "neighborhoods": NEIGHBORHOODS,
         "meme_pop": [10, 25],
         "meme_cross_rate_mut": [0.0, 0.5, 0.8, 1.0],
-    }
-    FIXED_ARGS = {
-        "ILS": {
-            "algo": "ils",
-            "sol_start": "c_and_w",
-            "ils_worst": 0,
-            "ils_n_try": NEVER,
-        },
-        "Memetic": {
-            "algo": "memetic",
-            "sol_start": "random",
-            "meme_offspring": 11,
-            "meme_mut_rate": 0.1,
-            "meme_cross_rate": 0.5,
-            "meme_mean_try": 30,
-            "meme_divers_try": NEVER,
-        },
     }
 
     def grid_configs(grid):
         return [dict(zip(grid, values)) for values in itertools.product(*grid.values())]
 
-    def solver_args(algo, config):
-        """Command line of an algorithm with the given tuned parameters."""
-        args = []
-        for name, value in {**FIXED_ARGS[algo], **config}.items():
-            if name == "neighborhoods":
-                for neighborhood in NEIGHBORHOODS[value]:
-                    args += ["--neighborhood", neighborhood]
-            else:
-                args += [f"--{name}", value]
-        return args
-
     TUNING_CONFIGS = {
         "ILS": grid_configs(ILS_GRID),
         "Memetic": grid_configs(MEMETIC_GRID),
     }
-    return TUNING_CONFIGS, solver_args
+    return (TUNING_CONFIGS,)
 
 
 @app.cell
 def _(
     INSTANCES,
     N_TUNING_INSTANCES,
+    OUTPUT_DIR,
     RTD_N_INSTANCES,
     TUNING_CONFIGS,
+    VND_COSTS,
+    best_deviation,
     cutoff,
+    lop_solver,
     make_job,
     np,
+    pd,
     run_stage,
-    solver_args,
 ):
-    tuning_candidates = INSTANCES[RTD_N_INSTANCES:]
-    tuning_instances = [
-        tuning_candidates[i]
-        for i in np.linspace(
-            0, len(tuning_candidates), N_TUNING_INSTANCES, endpoint=False
-        ).astype(int)
-    ]
-    tuning_results = run_stage(
-        "tuning",
-        [
-            make_job(
-                instance,
-                solver_args(algo, config),
-                time_limit=cutoff,
-                seed_id="tuning",
-                algo=algo,
-                config_id=config_id,
+    def tune_with_grid():
+        """Return the best configuration and the table of each algorithm."""
+        candidates = INSTANCES[RTD_N_INSTANCES:]
+        instances = [
+            candidates[i]
+            for i in np.linspace(
+                0, len(candidates), N_TUNING_INSTANCES, endpoint=False
+            ).astype(int)
+        ]
+        results = run_stage(
+            "tuning",
+            [
+                make_job(
+                    instance,
+                    lop_solver.solver_args(algo, config, VND_COSTS[instance]),
+                    time_limit=cutoff,
+                    seed_id="tuning",
+                    algo=algo,
+                    config_id=config_id,
+                )
+                for algo, configs in TUNING_CONFIGS.items()
+                for config_id, config in enumerate(configs)
+                for instance in instances
+            ],
+        )
+        mean_deviations = (
+            pd.DataFrame(
+                {
+                    "algo": result["algo"],
+                    "config_id": result["config_id"],
+                    "deviation": best_deviation(result),
+                }
+                for result in results
             )
-            for algo, configs in TUNING_CONFIGS.items()
-            for config_id, config in enumerate(configs)
-            for instance in tuning_instances
-        ],
-    )
-    return tuning_instances, tuning_results
+            .groupby(["algo", "config_id"])["deviation"]
+            .mean()
+        )
+        best, tables = {}, {}
+        for algo, configs in TUNING_CONFIGS.items():
+            table = pd.DataFrame(configs)
+            table["mean_deviation_pct"] = mean_deviations[algo]
+            tables[algo] = table.sort_values("mean_deviation_pct")
+            tables[algo].to_csv(OUTPUT_DIR / f"tuning_{algo.lower()}.csv", index=False)
+            best[algo] = configs[mean_deviations[algo].idxmin()]
+        return best, tables, f"Grid, instances used: {', '.join(instances)}"
+
+    return (tune_with_grid,)
 
 
 @app.cell
 def _(
+    BINARY,
+    CODE_VERSION,
+    INSTANCES_DIR,
+    IRACE_BUDGET,
+    IS_QUICK,
+    N_WORKERS,
     OUTPUT_DIR,
-    TUNING_CONFIGS,
-    best_deviation,
+    PROJECT_ROOT,
+    RUNS_DIR,
+    VND_ARGS,
+    cutoff,
+    hashlib,
+    irace_duration,
+    is_script,
+    json,
+    lop_solver,
     mo,
+    np,
+    os,
     pd,
-    tuning_instances,
-    tuning_results,
+    run_button,
+    signal,
+    subprocess,
 ):
-    tuning_deviations = (
-        pd.DataFrame(
-            {
-                "algo": result["algo"],
-                "config_id": result["config_id"],
-                "deviation": best_deviation(result),
-            }
-            for result in tuning_results
-        )
-        .groupby(["algo", "config_id"])["deviation"]
-        .mean()
+    IRACE_DIR = PROJECT_ROOT / "analysis" / "irace"
+    # Everything in the build directory is generated again when it is missing.
+    IRACE_BUILD_DIR = (
+        PROJECT_ROOT / "build" / ("irace_quick" if IS_QUICK else "irace")
     )
+    IRACE_ALGOS = ["ILS", "Memetic"]
 
-    tuning_tables = {}
-    best_configs = {}
-    for tuned_algo, tuned_configs in TUNING_CONFIGS.items():
-        tuning_table = pd.DataFrame(tuned_configs)
-        tuning_table["mean_deviation_pct"] = tuning_deviations[tuned_algo]
-        tuning_table = tuning_table.sort_values("mean_deviation_pct")
-        tuning_table.to_csv(
-            OUTPUT_DIR / f"tuning_{tuned_algo.lower()}.csv", index=False
+    def make_training_instances():
+        """Cut an instance of size 150 out of each instance of size 250."""
+        directory = IRACE_BUILD_DIR / "instances"
+        directory.mkdir(parents=True, exist_ok=True)
+        rng = np.random.default_rng(0)
+        paths = []
+        for source_path in sorted(INSTANCES_DIR.glob("*_250")):
+            size, *cells = map(int, source_path.read_text().split())
+            matrix = np.array(cells).reshape(size, size)
+            kept = np.sort(rng.choice(size, 150, replace=False))
+            path = directory / f"{source_path.name}_cut150"
+            # Same format as the other instances: the first line is a comment.
+            rows = (" ".join(map(str, row)) for row in matrix[np.ix_(kept, kept)])
+            path.write_text("\n150\n" + "\n".join(rows) + "\n")
+            paths.append(path)
+        return paths
+
+    def run_irace(algo, context, paths, key):
+        """Run irace on one algorithm. Finished solver runs are not run again."""
+        name = algo.lower()
+        directory = IRACE_BUILD_DIR / name
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "context.json").write_text(json.dumps({**context, "algo": algo}))
+        (directory / "instances.txt").write_text("\n".join(map(str, paths)) + "\n")
+        elites_path = directory / "elites.csv"
+        elites_path.unlink(missing_ok=True)
+        log_path = OUTPUT_DIR / f"irace_{name}.txt"
+
+        with log_path.open("w") as log_file:
+            # In its own session, so that an interruption also stops the solvers.
+            process = subprocess.Popen(
+                [
+                    *("Rscript", IRACE_DIR / "tune.R"),
+                    IRACE_DIR / f"parameters-{name}.txt",
+                    directory / "instances.txt",
+                    OUTPUT_DIR / f"irace_{name}.Rdata",
+                    elites_path,
+                    *(str(IRACE_BUDGET), str(N_WORKERS)),
+                ],
+                cwd=directory,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+            try:
+                process.wait()
+            finally:
+                if process.poll() is None:
+                    os.killpg(process.pid, signal.SIGKILL)
+                    process.wait()
+        if process.returncode != 0 or not elites_path.exists():
+            raise RuntimeError(
+                f"irace failed, see {log_path}:\n{log_path.read_text()[-2000:]}"
+            )
+        table = pd.read_csv(elites_path)
+        table.to_csv(OUTPUT_DIR / f"tuning_{name}.csv", index=False)
+        (OUTPUT_DIR / f"irace_{name}_key.txt").write_text(key)
+
+    def tune_with_irace():
+        """Return the best configuration and the elites of each algorithm."""
+        paths = make_training_instances()
+        version = hashlib.sha1(json.dumps([CODE_VERSION, N_WORKERS]).encode())
+        for path in paths:
+            version.update(path.read_bytes())
+        context = {
+            "binary": str(BINARY),
+            "notebook_pid": os.getpid(),
+            "runs": str(RUNS_DIR / "irace_runs.jsonl"),
+            "time_limit": cutoff,
+            "version": version.hexdigest(),
+            "vnd_costs": {
+                path.name: lop_solver.run_solver(
+                    [str(BINARY), "--instance", str(path), "--result", *VND_ARGS],
+                    timeout=60,
+                )[-1][0]
+                for path in paths
+            },
+        }
+
+        keys = {}
+        for algo in IRACE_ALGOS:
+            key_hash = hashlib.sha1(
+                json.dumps([context["version"], cutoff, IRACE_BUDGET]).encode()
+            )
+            for used_path in (
+                IRACE_DIR / f"parameters-{algo.lower()}.txt",
+                IRACE_DIR / "scenario.txt",
+                IRACE_DIR / "tune.R",
+                IRACE_DIR / "target-runner",
+                PROJECT_ROOT / "analysis" / "lop_solver.py",
+            ):
+                key_hash.update(used_path.read_bytes())
+            keys[algo] = key_hash.hexdigest()
+
+        def is_saved(algo):
+            path = OUTPUT_DIR / f"irace_{algo.lower()}_key.txt"
+            return path.exists() and path.read_text() == keys[algo]
+
+        missing = [algo for algo in IRACE_ALGOS if not is_saved(algo)]
+        duration = irace_duration(len(missing) * IRACE_BUDGET)
+        mo.stop(
+            bool(missing) and not is_script and not run_button.value,
+            mo.callout(
+                mo.md(
+                    f"**irace** ({', '.join(missing)}): about {duration}, "
+                    "less if some runs are saved. Click on *Run the missing "
+                    "experiments*."
+                ),
+                kind="warn",
+            ),
         )
-        tuning_tables[tuned_algo] = tuning_table
-        best_configs[tuned_algo] = tuned_configs[
-            tuning_deviations[tuned_algo].idxmin()
-        ]
+        if missing:
+            print(f"irace: {', '.join(missing)}, about {duration}")
+            has_irace = 'quit(status = !requireNamespace("irace", quietly = TRUE))'
+            if subprocess.run(["Rscript", "-e", has_irace]).returncode != 0:
+                raise RuntimeError("The R package irace is missing, see README.md")
+        for algo in missing:
+            with mo.status.spinner(
+                title=f"irace: {algo}",
+                subtitle=f"Progress in {OUTPUT_DIR / f'irace_{algo.lower()}.txt'}",
+                remove_on_exit=True,
+            ):
+                run_irace(algo, context, paths, keys[algo])
 
+        best, tables = {}, {}
+        for algo in IRACE_ALGOS:
+            tables[algo] = pd.read_csv(OUTPUT_DIR / f"tuning_{algo.lower()}.csv")
+            # The first elite is the best one. Inactive parameters are empty.
+            parameters = tables[algo].drop(
+                columns=["irace_id", "n_runs", "mean_vs_vnd_pct"]
+            )
+            best[algo] = {
+                parameter: values.iloc[0].item()
+                if hasattr(values.iloc[0], "item")
+                else values.iloc[0]
+                for parameter, values in parameters.items()
+                if pd.notna(values.iloc[0])
+            }
+        return (
+            best,
+            tables,
+            f"irace, {IRACE_BUDGET} runs per algorithm on {len(paths)} separate "
+            "instances. `mean_vs_vnd_pct` is the mean deviation from the cost of a "
+            "VND: negative is better.",
+        )
+
+    return (tune_with_irace,)
+
+
+@app.cell
+def _(TUNER, mo, tune_with_grid, tune_with_irace):
+    best_configs, tuning_tables, tuning_description = (
+        tune_with_irace() if TUNER == "irace" else tune_with_grid()
+    )
     mo.vstack(
         [
-            mo.md(f"Instances used: {', '.join(tuning_instances)}"),
+            mo.md(tuning_description),
             *(
                 mo.vstack(
                     [
@@ -571,13 +816,21 @@ def _(mo):
 
 
 @app.cell
-def _(INSTANCES, best_configs, cutoff, make_job, run_stage, solver_args):
+def _(
+    INSTANCES,
+    VND_COSTS,
+    best_configs,
+    cutoff,
+    lop_solver,
+    make_job,
+    run_stage,
+):
     main_results = run_stage(
         "main",
         [
             make_job(
                 instance,
-                solver_args(algo, config),
+                lop_solver.solver_args(algo, config, VND_COSTS[instance]),
                 time_limit=cutoff,
                 seed_id="main",
                 algo=algo,
@@ -745,12 +998,13 @@ def _(
     RTD_N_INSTANCES,
     RTD_REPETITIONS,
     RTD_TARGETS,
+    VND_COSTS,
     best_configs,
+    lop_solver,
     make_job,
     np,
     rtd_cutoff,
     run_stage,
-    solver_args,
 ):
     def target_cost(instance, deviation):
         """Smallest cost that is within the deviation (%) of the best known."""
@@ -762,7 +1016,7 @@ def _(
         [
             make_job(
                 instance,
-                solver_args(algo, config),
+                lop_solver.solver_args(algo, config, VND_COSTS[instance]),
                 time_limit=rtd_cutoff,
                 target=target_cost(instance, min(RTD_TARGETS)),
                 seed_id=f"rtd-{repetition}",
@@ -778,7 +1032,16 @@ def _(
 
 
 @app.cell
-def _(OUTPUT_DIR, RTD_TARGETS, mo, np, pd, rtd_cutoff, rtd_results, target_cost):
+def _(
+    OUTPUT_DIR,
+    RTD_TARGETS,
+    mo,
+    np,
+    pd,
+    rtd_cutoff,
+    rtd_results,
+    target_cost,
+):
     def time_to_target(result, deviation):
         """CPU time to reach the target, infinite if it was not reached."""
         goal = target_cost(result["instance"], deviation)
