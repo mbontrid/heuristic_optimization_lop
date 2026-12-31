@@ -1,0 +1,3 @@
+pivot,neighborhoods,sol_start,ils_perturb_rate,ils_acceptance,ils_worst_pct,irace_id,n_runs,mean_vs_vnd_pct
+best,insert,random,0.1738,better,,18,14,-1.54629008779119
+best,insert,random,0.1606,worse,0.0214,41,14,-1.48176171717926

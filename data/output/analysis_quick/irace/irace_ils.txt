@@ -1,0 +1,231 @@
+# 2026-12-31 07:50:36 CET: Reading parameter file '/var/home/quatras/Projects/heuristic/heuristic_optimization_lop/analysis/irace/parameters-ils.txt'.
+# 2026-12-31 07:50:36 CET: Initialization
+# Elitist race
+# Elitist new instances: 1
+# Elitist limit: 2
+# nbIterations: 4
+# minNbSurvival: 4
+# nbParameters: 6
+# seed: 1234567
+# confidence level: 0.95
+# budget: 300
+# mu: 5
+# deterministic: FALSE
+
+# 2026-12-31 07:50:36 CET: Iteration 1 of 4
+# experimentsUsed: 0
+# remainingBudget: 300
+# currentBudget: 75
+# nbConfigurations: 12
+# Markers:
+     x No test is performed.
+     c Configurations are discarded only due to capping.
+     - The test is performed and some configurations are discarded.
+     = The test is performed but no configuration is discarded.
+     ! The test is performed and configurations could be discarded but elite configurations are preserved.
+     . Alive configurations were already evaluated on this instance and nothing is discarded.
+     : All alive configurations are elite, but some need to be evaluated on this instance.
+
++-+-----------+-----------+-----------+----------------+-----------+--------+-----+----+------+
+| |   Instance|      Alive|       Best|       Mean best| Exp so far|  W time|  rho|KenW|  Qvar|
++-+-----------+-----------+-----------+----------------+-----------+--------+-----+----+------+
+|x|          1|         12|          5|    -2.328551434|         12|00:00:02|   NA|  NA|    NA|
+|x|          2|         12|          2|    -1.907691901|         24|00:00:02|+0.61|0.80|0.3076|
+|x|          3|         12|          5|    -1.833328484|         36|00:00:02|+0.69|0.79|0.2265|
+|x|          4|         12|          5|    -1.694882806|         48|00:00:01|+0.74|0.80|0.1768|
+|-|          5|          4|          5|    -1.581130168|         60|00:00:02|+0.00|0.20|0.7157|
++-+-----------+-----------+-----------+----------------+-----------+--------+-----+----+------+
+Best-so-far configuration:           5    mean value:     -1.581130168
+Description of the best-so-far configuration:
+  .ID. pivot neighborhoods sol_start ils_perturb_rate ils_acceptance ils_worst_pct .PARENT.
+5    5  best        insert   c_and_w           0.1132          worse        0.0237       NA
+
+# 2026-12-31 07:50:48 CET: Elite configurations (first number is the configuration ID; listed from best to worst according to the sum of ranks):
+  pivot    neighborhoods sol_start ils_perturb_rate ils_acceptance ils_worst_pct
+5  best           insert   c_and_w           0.1132          worse        0.0237
+2  best  exchange+insert   c_and_w           0.1846          worse        0.1731
+4  best transpose+insert    random           0.0694          worse        0.0460
+6 first  exchange+insert    random           0.0160         better            NA
+# 2026-12-31 07:50:48 CET: Iteration 2 of 4
+# experimentsUsed: 60
+# remainingBudget: 240
+# currentBudget: 80
+# nbConfigurations: 14
+# Markers:
+     x No test is performed.
+     c Configurations are discarded only due to capping.
+     - The test is performed and some configurations are discarded.
+     = The test is performed but no configuration is discarded.
+     ! The test is performed and configurations could be discarded but elite configurations are preserved.
+     . Alive configurations were already evaluated on this instance and nothing is discarded.
+     : All alive configurations are elite, but some need to be evaluated on this instance.
+
++-+-----------+-----------+-----------+----------------+-----------+--------+-----+----+------+
+| |   Instance|      Alive|       Best|       Mean best| Exp so far|  W time|  rho|KenW|  Qvar|
++-+-----------+-----------+-----------+----------------+-----------+--------+-----+----+------+
+|x|          6|         14|         18|    -1.020465951|         14|00:00:02|   NA|  NA|    NA|
+|x|          5|         14|         18|    -1.158847998|         24|00:00:01|+0.54|0.77|0.2493|
+|x|          2|         14|         18|    -1.487483966|         34|00:00:01|+0.50|0.67|0.3477|
+|x|          3|         14|         18|    -1.568873474|         44|00:00:01|+0.51|0.63|0.3122|
+|-|          1|          9|         18|    -1.579340022|         54|00:00:01|+0.10|0.28|0.7351|
+|=|          4|          9|         18|    -1.521747600|         59|00:00:00|+0.05|0.21|0.7754|
+|=|          7|          9|         18|    -1.483456116|         68|00:00:01|+0.04|0.18|0.8343|
++-+-----------+-----------+-----------+----------------+-----------+--------+-----+----+------+
+Best-so-far configuration:          18    mean value:     -1.483456116
+Description of the best-so-far configuration:
+   .ID. pivot neighborhoods sol_start ils_perturb_rate ils_acceptance ils_worst_pct .PARENT.
+18   18  best        insert    random           0.1738         better            NA        2
+
+# 2026-12-31 07:51:00 CET: Elite configurations (first number is the configuration ID; listed from best to worst according to the sum of ranks):
+   pivot    neighborhoods sol_start ils_perturb_rate ils_acceptance ils_worst_pct
+18  best           insert    random           0.1738         better            NA
+17 first transpose+insert   c_and_w           0.0419          worse        0.0124
+5   best           insert   c_and_w           0.1132          worse        0.0237
+4   best transpose+insert    random           0.0694          worse        0.0460
+# 2026-12-31 07:51:00 CET: Iteration 3 of 4
+# experimentsUsed: 128
+# remainingBudget: 172
+# currentBudget: 86
+# nbConfigurations: 14
+# Markers:
+     x No test is performed.
+     c Configurations are discarded only due to capping.
+     - The test is performed and some configurations are discarded.
+     = The test is performed but no configuration is discarded.
+     ! The test is performed and configurations could be discarded but elite configurations are preserved.
+     . Alive configurations were already evaluated on this instance and nothing is discarded.
+     : All alive configurations are elite, but some need to be evaluated on this instance.
+
++-+-----------+-----------+-----------+----------------+-----------+--------+-----+----+------+
+| |   Instance|      Alive|       Best|       Mean best| Exp so far|  W time|  rho|KenW|  Qvar|
++-+-----------+-----------+-----------+----------------+-----------+--------+-----+----+------+
+|x|          8|         14|         17|    -2.257060498|         14|00:00:02|   NA|  NA|    NA|
+|x|          3|         14|         17|    -2.049398299|         24|00:00:01|+0.31|0.65|0.2944|
+|x|          2|         14|         17|    -1.977549086|         34|00:00:01|+0.22|0.48|0.6402|
+|x|          4|         14|         17|    -1.762378903|         44|00:00:01|+0.23|0.42|0.5673|
+|-|          7|          9|         30|    -1.705357205|         54|00:00:01|-0.07|0.15|0.9399|
+|=|          6|          9|         30|    -1.553423776|         59|00:00:01|-0.00|0.16|0.8696|
+|=|          5|          9|         30|    -1.512942213|         64|00:00:00|+0.02|0.16|0.8271|
+|=|          1|          9|         30|    -1.518256760|         69|00:00:00|-0.03|0.10|0.8763|
+|=|          9|          9|         18|    -1.610566745|         78|00:00:01|-0.01|0.10|0.8666|
++-+-----------+-----------+-----------+----------------+-----------+--------+-----+----+------+
+Best-so-far configuration:          18    mean value:     -1.610566745
+Description of the best-so-far configuration:
+   .ID. pivot neighborhoods sol_start ils_perturb_rate ils_acceptance ils_worst_pct .PARENT.
+18   18  best        insert    random           0.1738         better            NA        2
+
+# 2026-12-31 07:51:14 CET: Elite configurations (first number is the configuration ID; listed from best to worst according to the sum of ranks):
+   pivot    neighborhoods sol_start ils_perturb_rate ils_acceptance ils_worst_pct
+18  best           insert    random           0.1738         better            NA
+30  best transpose+insert    random           0.0810          worse        0.0181
+23 first transpose+insert   c_and_w           0.0226          worse        0.0374
+17 first transpose+insert   c_and_w           0.0419          worse        0.0124
+# 2026-12-31 07:51:14 CET: Iteration 4 of 4
+# experimentsUsed: 206
+# remainingBudget: 94
+# currentBudget: 94
+# nbConfigurations: 13
+# Markers:
+     x No test is performed.
+     c Configurations are discarded only due to capping.
+     - The test is performed and some configurations are discarded.
+     = The test is performed but no configuration is discarded.
+     ! The test is performed and configurations could be discarded but elite configurations are preserved.
+     . Alive configurations were already evaluated on this instance and nothing is discarded.
+     : All alive configurations are elite, but some need to be evaluated on this instance.
+
++-+-----------+-----------+-----------+----------------+-----------+--------+-----+----+------+
+| |   Instance|      Alive|       Best|       Mean best| Exp so far|  W time|  rho|KenW|  Qvar|
++-+-----------+-----------+-----------+----------------+-----------+--------+-----+----+------+
+|x|         10|         13|         41|    -1.630563276|         13|00:00:02|   NA|  NA|    NA|
+|x|          1|         13|         17|    -1.793057465|         22|00:00:01|-0.11|0.45|1.0903|
+|x|          7|         13|         41|    -1.569665120|         31|00:00:01|-0.00|0.33|0.9022|
+|x|          8|         13|         17|    -1.773377060|         40|00:00:01|+0.15|0.36|0.7276|
+|=|          4|         13|         41|    -1.615389864|         49|00:00:01|+0.15|0.32|0.7057|
+|-|          2|          8|         41|    -1.659907431|         58|00:00:01|-0.11|0.07|0.9704|
+|=|          9|          8|         18|    -1.704235094|         62|00:00:01|-0.06|0.09|0.9409|
+|=|          5|          8|         18|    -1.653359463|         66|00:00:01|-0.04|0.09|0.9050|
+|=|          3|          8|         18|    -1.671101967|         70|00:00:01|-0.00|0.11|0.8579|
+|=|          6|          8|         18|    -1.606038365|         74|00:00:01|+0.06|0.15|0.8069|
+|-|         11|          5|         18|    -1.632589968|         82|00:00:01|+0.04|0.13|0.7873|
+|=|         12|          5|         18|    -1.553738044|         87|00:00:01|+0.07|0.14|0.7682|
+|=|         13|          5|         18|    -1.517724849|         92|00:00:01|+0.07|0.14|0.7712|
++-+-----------+-----------+-----------+----------------+-----------+--------+-----+----+------+
+Best-so-far configuration:          18    mean value:     -1.517724849
+Description of the best-so-far configuration:
+   .ID. pivot neighborhoods sol_start ils_perturb_rate ils_acceptance ils_worst_pct .PARENT.
+18   18  best        insert    random           0.1738         better            NA        2
+
+# 2026-12-31 07:51:33 CET: Elite configurations (first number is the configuration ID; listed from best to worst according to the sum of ranks):
+   pivot    neighborhoods sol_start ils_perturb_rate ils_acceptance ils_worst_pct
+18  best           insert    random           0.1738         better            NA
+41  best           insert    random           0.1606          worse        0.0214
+23 first transpose+insert   c_and_w           0.0226          worse        0.0374
+30  best transpose+insert    random           0.0810          worse        0.0181
+# 2026-12-31 07:51:33 CET: Stopped because there is not enough budget left to race more than the minimum (4).
+# You may either increase the budget or set 'minNbSurvival' to a lower value.
+# Iteration: 5
+# nbIterations: 5
+# experimentsUsed: 298
+# timeUsed: 0
+# remainingBudget: 2
+# currentBudget: 2
+# number of elites: 4
+# nbConfigurations: 4
+# Total CPU user time: 132.735, CPU sys time: 19.476, Wall-clock time: 57.177
+# 2026-12-31 07:51:33 CET: Starting post-selection:
+# Configurations selected: 18, 41.
+# Pending instances: 0, 0.
+# 2026-12-31 07:51:33 CET: seed: 1234567
+# Configurations: 2
+# Available experiments: 2
+# minSurvival: 1
+# Markers:
+     x No test is performed.
+     c Configurations are discarded only due to capping.
+     - The test is performed and some configurations are discarded.
+     = The test is performed but no configuration is discarded.
+     ! The test is performed and configurations could be discarded but elite configurations are preserved.
+     . Alive configurations were already evaluated on this instance and nothing is discarded.
+     : All alive configurations are elite, but some need to be evaluated on this instance.
+
++-+-----------+-----------+-----------+----------------+-----------+--------+-----+----+------+
+| |   Instance|      Alive|       Best|       Mean best| Exp so far|  W time|  rho|KenW|  Qvar|
++-+-----------+-----------+-----------+----------------+-----------+--------+-----+----+------+
+|.|          1|          2|         18|    -1.621206215|          0|00:00:00|   NA|  NA|    NA|
+|.|          6|          2|         18|    -1.320836083|          0|00:00:00|+1.00|1.00|0.0000|
+|.|         13|          2|         18|    -1.242412894|          0|00:00:00|+1.00|1.00|0.0000|
+|.|          2|          2|         18|    -1.467998646|          0|00:00:00|+1.00|1.00|0.0000|
+|.|          9|          2|         18|    -1.573889572|          0|00:00:00|+1.00|1.00|0.0000|
+|.|          8|          2|         18|    -1.663817079|          0|00:00:00|+1.00|1.00|0.0000|
+|.|          3|          2|         18|    -1.685134925|          0|00:00:00|+0.43|0.51|0.2857|
+|.|          4|          2|         18|    -1.628716246|          0|00:00:00|+0.14|0.25|0.4286|
+|.|         11|          2|         18|    -1.658648440|          0|00:00:00|+0.00|0.11|0.5000|
+|.|          5|          2|         18|    -1.622506601|          0|00:00:00|+0.07|0.16|0.4667|
+|.|          7|          2|         18|    -1.588979383|          0|00:00:00|-0.02|0.07|0.5091|
+|.|         12|          2|         18|    -1.513761674|          0|00:00:00|-0.06|0.03|0.5303|
+|.|         10|          2|         18|    -1.517724849|          0|00:00:00|-0.08|0.01|0.5385|
+|=|         14|          2|         18|    -1.546290088|          2|00:00:00|-0.05|0.02|0.5275|
++-+-----------+-----------+-----------+----------------+-----------+--------+-----+----+------+
+Best-so-far configuration:          18    mean value:     -1.546290088
+Description of the best-so-far configuration:
+   .ID. pivot neighborhoods sol_start ils_perturb_rate ils_acceptance ils_worst_pct .PARENT.
+18   18  best        insert    random           0.1738         better            NA        2
+
+# 2026-12-31 07:51:34 CET: Elite configurations (first number is the configuration ID; listed from best to worst according to the sum of ranks):
+   pivot neighborhoods sol_start ils_perturb_rate ils_acceptance ils_worst_pct
+18  best        insert    random           0.1738         better            NA
+41  best        insert    random           0.1606          worse        0.0214
+# Total CPU user time: 133.698, CPU sys time: 19.644, Wall-clock time: 57.78
+# Best configurations (first number is the configuration ID; listed from best to worst according to the sum of ranks):
+   pivot neighborhoods sol_start ils_perturb_rate ils_acceptance ils_worst_pct
+18  best        insert    random           0.1738         better            NA
+41  best        insert    random           0.1606          worse        0.0214
+# Best configurations as commandlines (first number is the configuration ID; listed from best to worst according to the sum of ranks):
+18 --pivot best --neighborhoods insert --sol_start random --ils_perturb_rate 0.1738 --ils_acceptance better
+41 --pivot best --neighborhoods insert --sol_start random --ils_perturb_rate 0.1606 --ils_acceptance worse --ils_worst_pct 0.0214
+
+
+# Testing of elite configurations: 1 
+# Testing iteration configurations: FALSE 
+# 2026-12-31 07:51:34 CET: No test instances, skip testing
