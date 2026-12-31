@@ -66,11 +66,12 @@ def solver_seed(number):
     return number % 2147483645 + 1
 
 
-def run_solver(command, timeout):
+def run_solver(command, timeout, keep_end=False):
     """Run the solver and return its improvements: [[cost, CPU time], ...]
 
     The output is read line by line: an ILS that accepts worse solutions prints
     thousands of them per second. Only the improvements of the best cost are kept.
+    With keep_end, the last line is also kept, to know when the solver stopped.
     """
     process = subprocess.Popen(
         command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
@@ -79,12 +80,15 @@ def run_solver(command, timeout):
     watchdog = threading.Timer(timeout, process.kill)
     watchdog.start()
     trace = []
+    match = None
     try:
         with process:
             for line in process.stdout:
                 match = RESULT_PATTERN.match(line)
                 if match and (not trace or int(match[1]) > trace[-1][0]):
                     trace.append([int(match[1]), float(match[2])])
+            if match and keep_end:
+                trace.append([int(match[1]), float(match[2])])
             errors = process.stderr.read()
     finally:
         watchdog.cancel()

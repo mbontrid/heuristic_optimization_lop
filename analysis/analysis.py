@@ -25,6 +25,8 @@ def _():
     import signal
     import subprocess
     import sys
+    import threading
+    import time
     import zlib
     from concurrent.futures import ThreadPoolExecutor, as_completed
     from pathlib import Path
@@ -57,6 +59,8 @@ def _():
         signal,
         stats,
         subprocess,
+        threading,
+        time,
         zlib,
     )
 
@@ -117,6 +121,13 @@ def _(Path, mo, os):
         value=int(cli_args.get("workers") or max(1, n_cores - 1)),
         label=f"Parallel runs ({n_cores} physical cores, keep one free)",
     )
+    tuning_workers_ui = mo.ui.number(
+        start=1,
+        stop=os.cpu_count() or 1,
+        value=int(cli_args.get("tuning-workers") or os.cpu_count() or 1),
+        debounce=True,
+        label="irace: parallel runs (its cut-off is extended to make up for the slowdown)",
+    )
     quick_ui = mo.ui.checkbox(
         value="quick" in cli_args,
         label="Quick mode: only check that everything works, results are meaningless",
@@ -140,7 +151,17 @@ def _(Path, mo, os):
         label="Cut-off factor: cut-off = VND time × factor (500 in the assignment)",
     )
     run_button = mo.ui.run_button(label="Run the missing experiments")
-    mo.vstack([workers_ui, factor_ui, tuner_ui, budget_ui, quick_ui, run_button])
+    mo.vstack(
+        [
+            workers_ui,
+            factor_ui,
+            tuner_ui,
+            budget_ui,
+            tuning_workers_ui,
+            quick_ui,
+            run_button,
+        ]
+    )
     return (
         budget_ui,
         factor_ui,
@@ -148,13 +169,15 @@ def _(Path, mo, os):
         quick_ui,
         run_button,
         tuner_ui,
+        tuning_workers_ui,
         workers_ui,
     )
 
 
 @app.cell
-def _(budget_ui, factor_ui, quick_ui, tuner_ui, workers_ui):
+def _(budget_ui, factor_ui, quick_ui, tuner_ui, tuning_workers_ui, workers_ui):
     N_WORKERS = int(workers_ui.value)
+    TUNING_WORKERS = int(tuning_workers_ui.value)  # only for irace
     IS_QUICK = quick_ui.value
     TUNER = tuner_ui.value
 
@@ -193,18 +216,20 @@ def _(budget_ui, factor_ui, quick_ui, tuner_ui, workers_ui):
         RTD_TIME_FACTOR,
         TIME_FACTOR,
         TUNER,
+        TUNING_WORKERS,
         VND_REPETITIONS,
     )
 
 
 @app.cell(hide_code=True)
-def _(IRACE_BUDGET, N_WORKERS, TUNER, cutoff, mo):
+def _(IRACE_BUDGET, TUNER, TUNING_WORKERS, mo, tuning_cutoff):
     def irace_duration(n_runs):
         """Estimated duration of n_runs solver runs in irace, as a text.
 
-        Each run lasts until the cut-off, and N_WORKERS runs are done at a time.
+        Each run lasts until the cut-off, and TUNING_WORKERS runs are done at a
+        time.
         """
-        minutes = n_runs * cutoff / N_WORKERS / 60
+        minutes = n_runs * tuning_cutoff / TUNING_WORKERS / 60
         if minutes < 1:
             return "less than 1 min"
         hours, minutes = divmod(round(minutes), 60)
@@ -217,7 +242,7 @@ def _(IRACE_BUDGET, N_WORKERS, TUNER, cutoff, mo):
     )
     irace_estimate = mo.md(
         f"**Estimated duration of irace: {irace_duration(2 * IRACE_BUDGET)}** "
-        f"({N_WORKERS} parallel runs of {cutoff:.2f} s, less if some runs are "
+        f"({TUNING_WORKERS} parallel runs of {tuning_cutoff:.2f} s, less if some runs are "
         "already saved)\n\n"
         "| Runs per algorithm | One algorithm | ILS and memetic |\n|---|---|---|\n"
         f"{budget_rows}"
@@ -495,9 +520,147 @@ def _(
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
+    ### Cut-off of irace
+
+    irace can use more parallel runs than the final benchmark, but each run is
+    then slower, as the threads share the cores, the cache and the memory. With the
+    same cut-off, the parameters would be tuned for shorter searches. So the
+    slowdown is measured, and the cut-off of irace is multiplied by it.
+
+    The same ILS and memetic runs (same seed, so same work) are timed one at a
+    time, while other runs keep the computer as busy as in the final benchmark,
+    then as in irace. The slowdown is the ratio of the two times.
+    """)
+    return
+
+
+@app.cell
+def _(
+    BINARY,
+    CODE_VERSION,
+    INSTANCES,
+    INSTANCES_DIR,
+    IS_QUICK,
+    N_WORKERS,
+    RUNS_DIR,
+    ThreadPoolExecutor,
+    hashlib,
+    json,
+    lop_solver,
+    threading,
+    time,
+):
+    SLOWDOWN_INSTANCES = INSTANCES[:: 20 if IS_QUICK else 5]
+    # Fixed work: these runs stop by themselves, and not after a given time.
+    SLOWDOWN_CONFIGS = {
+        "ILS": {"pivot": "best", "neighborhoods": "insert", "ils_n_try": 700},
+        "Memetic": {
+            "pivot": "best",
+            "neighborhoods": "insert",
+            "meme_pop": 20,
+            "meme_mean_try": 5,
+            "meme_divers_try": 1,
+        },
+    }
+    WARM_UP_S = 3  # for the frequency of the CPU to settle
+
+    def solver_command(algo, config, instance, *options):
+        return [
+            *(str(BINARY), "--instance", str(INSTANCES_DIR / instance), "--result"),
+            *(*lop_solver.solver_args(algo, config, 0), *options),
+        ]
+
+    def time_under_load(n_parallel):
+        """Mean CPU time of each algorithm when n_parallel runs are active."""
+        stop = threading.Event()
+
+        def keep_busy(number):
+            algo = list(SLOWDOWN_CONFIGS)[number % 2]
+            config = {
+                name: value
+                for name, value in SLOWDOWN_CONFIGS[algo].items()
+                if not name.endswith("_try")
+            }
+            instance = INSTANCES[number % len(INSTANCES)]
+            command = solver_command(algo, config, instance, "--time_limit", "1")
+            while not stop.is_set():
+                lop_solver.run_solver(command, timeout=60)
+
+        with ThreadPoolExecutor(max_workers=n_parallel) as executor:
+            others = [executor.submit(keep_busy, i) for i in range(n_parallel - 1)]
+            try:
+                time.sleep(WARM_UP_S)
+                times = {
+                    algo: [
+                        lop_solver.run_solver(
+                            solver_command(algo, config, instance, "--seed", "1"),
+                            timeout=60,
+                            keep_end=True,
+                        )[-1][1]
+                        for instance in SLOWDOWN_INSTANCES
+                    ]
+                    for algo, config in SLOWDOWN_CONFIGS.items()
+                }
+            finally:
+                stop.set()
+            for other in others:
+                other.result()  # raises the error, if any
+        return {algo: sum(values) / len(values) for algo, values in times.items()}
+
+    def measure_slowdown(n_parallel):
+        """Slowdown of each algorithm, compared with N_WORKERS parallel runs.
+
+        It is saved: the cut-off of an interrupted tuning must not change.
+        """
+        content = [CODE_VERSION, N_WORKERS, n_parallel]
+        content += [SLOWDOWN_INSTANCES, SLOWDOWN_CONFIGS]
+        key = hashlib.sha1(json.dumps(content).encode()).hexdigest()
+        path = RUNS_DIR / "slowdown.json"
+        saved = json.loads(path.read_text()) if path.exists() else {}
+        if key not in saved:
+            print(f"slowdown: {N_WORKERS} and {n_parallel} parallel runs, about 1 min")
+            reference = time_under_load(N_WORKERS)
+            loaded = time_under_load(n_parallel)
+            saved[key] = {algo: loaded[algo] / reference[algo] for algo in loaded}
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(saved, indent=1))
+        return saved[key]
+
+    return (measure_slowdown,)
+
+
+@app.cell
+def _(N_WORKERS, TUNER, TUNING_WORKERS, cutoff, measure_slowdown, mo):
+    # The grid uses the same number of parallel runs as the final benchmark.
+    if TUNER == "irace" and TUNING_WORKERS != N_WORKERS:
+        slowdowns = measure_slowdown(TUNING_WORKERS)
+    else:
+        slowdowns = {"ILS": 1.0, "Memetic": 1.0}
+    # One cut-off for both algorithms, as in the final benchmark.
+    slowdown = sum(slowdowns.values()) / len(slowdowns)
+    tuning_cutoff = round(cutoff * slowdown, 4)
+    speedup = TUNING_WORKERS / N_WORKERS / slowdown
+    slowdown_table = mo.md(
+        f"""
+        | | |
+        |---|---|
+        | Parallel runs: final benchmark / irace | {N_WORKERS} / {TUNING_WORKERS} |
+        | Slowdown of ILS / memetic | × {slowdowns["ILS"]:.2f} / × {slowdowns["Memetic"]:.2f} |
+        | **Cut-off of irace** | {cutoff:.2f} s × {slowdown:.2f} = **{tuning_cutoff:.2f} s** |
+        | Speed of the tuning, compared with {N_WORKERS} parallel runs | × {speedup:.2f} |
+        """
+    )
+    slowdown_table if TUNER == "irace" else None
+    return (tuning_cutoff,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ## 2. Choice of the parameters
 
-    Two methods are available, both with the cut-off of the final benchmark:
+    Two methods are available, both with the same search effort per run as the
+    final benchmark:
 
     - **irace** (default): iterated racing. It samples configurations, drops the
       bad ones as soon as a Friedman test shows that they are worse, and samples
@@ -613,12 +776,11 @@ def _(
     INSTANCES_DIR,
     IRACE_BUDGET,
     IS_QUICK,
-    N_WORKERS,
     OUTPUT_DIR,
     PROJECT_ROOT,
     RUNS_DIR,
+    TUNING_WORKERS,
     VND_ARGS,
-    cutoff,
     hashlib,
     irace_duration,
     is_script,
@@ -631,6 +793,7 @@ def _(
     run_button,
     signal,
     subprocess,
+    tuning_cutoff,
 ):
     IRACE_DIR = PROJECT_ROOT / "analysis" / "irace"
     # Everything in the build directory is generated again when it is missing.
@@ -676,7 +839,7 @@ def _(
                     directory / "instances.txt",
                     OUTPUT_DIR / f"irace_{name}.Rdata",
                     elites_path,
-                    *(str(IRACE_BUDGET), str(N_WORKERS)),
+                    *(str(IRACE_BUDGET), str(TUNING_WORKERS)),
                 ],
                 cwd=directory,
                 stdout=log_file,
@@ -700,14 +863,14 @@ def _(
     def tune_with_irace():
         """Return the best configuration and the elites of each algorithm."""
         paths = make_training_instances()
-        version = hashlib.sha1(json.dumps([CODE_VERSION, N_WORKERS]).encode())
+        version = hashlib.sha1(json.dumps([CODE_VERSION, TUNING_WORKERS]).encode())
         for path in paths:
             version.update(path.read_bytes())
         context = {
             "binary": str(BINARY),
             "notebook_pid": os.getpid(),
             "runs": str(RUNS_DIR / "irace_runs.jsonl"),
-            "time_limit": cutoff,
+            "time_limit": tuning_cutoff,
             "version": version.hexdigest(),
             "vnd_costs": {
                 path.name: lop_solver.run_solver(
@@ -721,7 +884,7 @@ def _(
         keys = {}
         for algo in IRACE_ALGOS:
             key_hash = hashlib.sha1(
-                json.dumps([context["version"], cutoff, IRACE_BUDGET]).encode()
+                json.dumps([context["version"], tuning_cutoff, IRACE_BUDGET]).encode()
             )
             for used_path in (
                 IRACE_DIR / f"parameters-{algo.lower()}.txt",

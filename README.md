@@ -378,6 +378,8 @@ uv run analysis/analysis.py
 uv run analysis/analysis.py --tuner grid
 # other cut-off factor than the 500 of the assignment
 uv run analysis/analysis.py --time-factor 100
+# fewer parallel runs for irace (all the threads by default)
+uv run analysis/analysis.py --tuning-workers 4
 # interactive, in the browser
 uvx marimo edit --sandbox analysis/analysis.py
 ```
@@ -412,7 +414,9 @@ irace samples configurations, runs them on more and more instances, drops those 
 - **Acceptance of worse solutions** (`ils_worst_pct`) is a percentage of the cost found by a VND on the instance, converted to `--ils_worst`. The costs go from 10^5 to 10^7, so one absolute value cannot suit all the instances.
 - **Separate instances.** Tuning on the instances of the final benchmark would favor the tuned algorithms. The 39 tuning instances are therefore cut out of the instances of size 250, by keeping 150 random rows and the same columns. They come from the same tables as the instances of size 150, so they are similar, but they are different matrices.
 - **Minimized value.** Deviation (%) from the cost of a VND, as the best known solutions of the tuning instances are not known. It is negative when the algorithm is better than the VND.
-- **Duration.** Each run uses the same cut-off as the final benchmark, because a shorter one could favor configurations that are only good at the beginning. 2000 runs per algorithm take about 6 hours in total with 3 workers and a cut-off of 16 s. `--tuning-budget <n>` changes the number of runs (at least 300), and the notebook shows the estimated duration under its settings.
+- **Parallel runs.** irace uses all the threads of the computer by default, and `--tuning-workers <n>` changes it. The final benchmark keeps its own number (`--workers`).
+- **Slowdown.** Two threads of the same core slow each other down, and all the runs share the cache and the memory. Each run would therefore search less than in the final benchmark, and the tuning could favor configurations that are only good at the beginning. To avoid this, the notebook times the same ILS and memetic runs under the load of the final benchmark, then under the load of irace. The cut-off of irace is the cut-off of the benchmark multiplied by the ratio of these times (mean of the two algorithms). The ratio is saved in `slowdown.json`, so an interrupted tuning keeps the same cut-off. It is an average: the slowdown of a single run also depends on its parameters and on the runs beside it.
+- **Duration.** `--tuning-budget <n>` changes the number of runs per algorithm (2000 by default, at least 300), and the notebook shows the estimated duration under its settings.
 - **Interruption.** Finished runs are saved in `irace_runs.jsonl`. After an interruption, the same command replays them and continues.
 
 In the output directory, `tuning_*.csv` contains the final configurations (best first), `irace_*.txt` the log of irace and `irace_*.Rdata` its complete results, which can be opened in R with `irace::read_logfile`.
@@ -421,7 +425,7 @@ The command line of the solver is built in `analysis/lop_solver.py`, used by bot
 
 ### Parallel runs
 
-One solver process is started per thread. The default is the number of physical cores minus one, and `--workers <n>` changes it. To keep the comparison fair, the time limit is in CPU time, the runs of the algorithms are mixed in random order, and the VND is timed with the same number of parallel runs. Parallel runs still share the cache and memory of the computer: use `--workers 1` for the strictest conditions, and do not use the computer during the benchmark.
+One solver process is started per thread. The default is the number of physical cores minus one, and `--workers <n>` changes it (irace has its own number, see above). To keep the comparison fair, the time limit is in CPU time, the runs of the algorithms are mixed in random order, and the VND is timed with the same number of parallel runs. Parallel runs still share the cache and memory of the computer: use `--workers 1` for the strictest conditions, and do not use the computer during the benchmark.
 
 Each finished run is saved, so an interrupted benchmark continues where it stopped. Runs are done again if the source code, the number of workers or the parameters change.
 
