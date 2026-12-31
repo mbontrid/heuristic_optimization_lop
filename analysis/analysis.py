@@ -93,6 +93,52 @@ def _(mo):
 
 @app.cell(hide_code=True)
 def _(mo):
+    code_guide = mo.md(r"""
+    **How marimo works**
+
+    - In the file, each cell is a function `_`. Its parameters are the variables that
+      it reads from other cells, and `return` gives those that other cells can read.
+      marimo writes both, so do not edit them by hand in the notebook.
+    - The order of execution follows these variables, not the order in the file.
+      When a value changes (a setting, for example), the cells that use it run again.
+    - The last line of a cell is what it displays, like `fig_rtd` or
+      `mo.vstack([...])`, which puts several elements under each other.
+    - `mo.stop(condition, message)` stops the cell and shows the message. The cells that
+      need its variables do not run either.
+
+    **How the data flows**
+
+    `make_job` describes a run → `run_stage` runs the missing ones in parallel and saves
+    them → a cell turns the results into a table → tables and figures are saved in
+    `OUTPUT_DIR`.
+
+    A result is the dictionary of its job, plus its `trace`: the list of the
+    improvements `[cost, CPU time]`, from the first to the last. So
+    `result["trace"][-1][0]` is the final cost and `result["trace"][-1][1]` is the
+    time when it was found.
+
+    **Python syntax used often**
+
+    | Syntax | Meaning | Example |
+    |---|---|---|
+    | `[f(x) for x in xs if test]` | List built by a loop, with an optional filter | `[2 * x for x in [1, 2, 3] if x > 1]` → `[4, 6]` |
+    | `[... for a in A for b in B]` | Nested loops: `B` is the inner one | `[a + b for a in "xy" for b in "12"]` → `["x1", "x2", "y1", "y2"]` |
+    | `{k: v for k, v in d.items()}` | The same for a dictionary | `{k: 2 * v for k, v in {"a": 1}.items()}` → `{"a": 2}` |
+    | `[*a, *b]` | Puts the elements of `a` and `b` in one list | `[*[1, 2], *[3]]` → `[1, 2, 3]` |
+    | `{**a, **b}` | Merges dictionaries, `b` wins if a key is in both | `{**{"x": 1}, **{"x": 2}}` → `{"x": 2}` |
+    | `def f(*args, **labels)` | Accepts any number of values (tuple) and of named values (dictionary) | `make_job(..., algo="ILS")` → `labels = {"algo": "ILS"}` |
+    | `a if test else b` | `a` if the test is true, otherwise `b` | `"quick" if IS_QUICK else "full"` |
+    | `x or default` | `default` if `x` is empty, zero or `None` | `None or 500` → `500` |
+    | `f"{x:.2f}"` | Text that contains a value, here with 2 decimals | `f"{3.14159:.2f} s"` → `"3.14 s"` |
+    | `folder / "file"` | Joins paths (`pathlib`), it is not a division | `Path("data") / "input"` → `data/input` |
+    | `with ... as x:` | Closes or stops `x` at the end of the block, even after an error | `with path.open("a") as file:` |
+    """)
+    mo.accordion({"How to read the code of this notebook": code_guide})
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
     mo.md("""
     ## Settings
     """)
@@ -102,7 +148,12 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(Path, mo, os):
     def count_physical_cores() -> int:
-        """Two threads of the same core slow each other down, so count cores."""
+        """Two threads of the same core slow each other down, so count cores.
+
+        Linux gives, for each thread, the list of the threads of its core, for
+        example "0-1" for the threads 0 and 1. {... for ...} without "key:" is a
+        set, which ignores duplicates, so its size is the number of cores.
+        """
         siblings = {
             path.read_text()
             for path in Path("/sys/devices/system/cpu").glob(
@@ -111,6 +162,8 @@ def _(Path, mo, os):
         }
         return len(siblings) or max(1, (os.cpu_count() or 2) // 2)
 
+    # Options of the command line: "--workers 2" gives cli_args.get("workers") == 2,
+    # and None if the option is absent. "or" then selects the default value.
     cli_args = mo.cli_args()
     is_script = mo.app_meta().mode == "script"
     n_cores = count_physical_cores()
@@ -232,9 +285,13 @@ def _(IRACE_BUDGET, TUNER, TUNING_WORKERS, mo, tuning_cutoff):
         minutes = n_runs * tuning_cutoff / TUNING_WORKERS / 60
         if minutes < 1:
             return "less than 1 min"
+        # divmod gives the quotient and the remainder: 135 min -> 2 h and 15 min.
         hours, minutes = divmod(round(minutes), 60)
         return f"{hours} h {minutes:02d} min" if hours else f"{minutes} min"
 
+    # One Markdown row per budget. A text multiplied by True is kept, and by False
+    # is empty, so "**" (bold) is only written around the selected budget. The set
+    # {...} avoids a duplicated row if this budget is already in the list.
     budget_rows = "\n".join(
         f"| {'**' * (n == IRACE_BUDGET)}{n}{'**' * (n == IRACE_BUDGET)} "
         f"| {irace_duration(n)} | {irace_duration(2 * n)} |"
@@ -261,6 +318,7 @@ def _(
     hashlib,
     subprocess,
 ):
+    # parents[0] is the folder of this file (analysis/), parents[1] the one above.
     PROJECT_ROOT = Path(__file__).resolve().parents[1]
     INSTANCES_DIR = PROJECT_ROOT / "data" / "input" / "instances"
     BINARY = PROJECT_ROOT / "build" / "bin" / "lop"
@@ -272,6 +330,7 @@ def _(
         / "output"
         / ("analysis_quick" if IS_QUICK else "analysis")
     )
+    # "OUTPUT_DIR /= x" is the same as "OUTPUT_DIR = OUTPUT_DIR / x": a subfolder.
     OUTPUT_DIR = RUNS_DIR
     if not IS_QUICK and TIME_FACTOR != ASSIGNMENT_TIME_FACTOR:
         OUTPUT_DIR /= f"factor_{TIME_FACTOR}"
@@ -287,13 +346,16 @@ def _(
     ):
         subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
 
-    # Saved runs are only reused with the same code.
+    # Saved runs are only reused with the same code. A hash is a short fingerprint
+    # of a content: any change in a source file gives another CODE_VERSION.
     code_hash = hashlib.sha1()
     for source in sorted([*PROJECT_ROOT.glob("src/*"), PROJECT_ROOT / "CMakeLists.txt"]):
         code_hash.update(source.read_bytes())
     CODE_VERSION = code_hash.hexdigest()
 
-    # The order of the file defines "the first two instances".
+    # The order of the file defines "the first two instances". The last field of a
+    # line is the cost. The others are joined, because one name of the file contains
+    # a space by mistake ("N- be75eec_250").
     BEST_KNOWN = {}
     for line in (PROJECT_ROOT / "data/input/best_known.txt").read_text().splitlines():
         fields = line.split()
@@ -332,14 +394,20 @@ def _(
     zlib,
 ):
     def make_job(instance, args, time_limit=None, target=None, seed_id=None, **labels):
-        """Describe one solver run. The labels are kept with the results."""
+        """Describe one solver run, without starting it.
+
+        The labels (algo, repetition...) are not given to the solver. They are
+        copied in the result, to know later which run it was.
+        """
         command = ["--instance", instance, "--result", *map(str, args)]
         if time_limit is not None:
             command += ["--time_limit", f"{time_limit:.4f}"]
         if target is not None:
             command += ["--target", str(target)]
         if seed_id is not None:
-            # large and well spread seeds, valid for the solver.
+            # crc32 turns a text into a large number, always the same for the same
+            # text. So each instance and repetition has its own reproducible seed,
+            # shared by the two algorithms.
             seed = lop_solver.solver_seed(zlib.crc32(f"{instance}/{seed_id}".encode()))
             command += ["--seed", str(seed)]
         return {
@@ -350,12 +418,18 @@ def _(
         }
 
     def job_key(job, repetition):
+        """Fingerprint of everything that can change the result of a run.
+
+        A saved run is reused if its key is the same. Otherwise, it is run again.
+        """
         content = [CODE_VERSION, N_WORKERS, job["command"], repetition]
         return hashlib.sha1(json.dumps(content).encode()).hexdigest()
 
     def run_job(job):
         """Run the solver and return its improvements: [[cost, CPU time], ...]"""
         command = list(job["command"])
+        # command is a copy, so the job keeps the short name of the instance. The key
+        # is made from it, and must not depend on the location of the project.
         command[1] = str(INSTANCES_DIR / job["instance"])
         return lop_solver.run_solver(
             [str(BINARY), *command], timeout=300 + 20 * (job["time_limit"] or 0)
@@ -365,6 +439,11 @@ def _(
         """Run the jobs that are not saved yet, and return the results of all.
 
         In the interactive notebook, they wait for the button if needs_button.
+
+        1. Read the saved runs, one JSON object per line: {"key": ..., "trace": ...}
+        2. Find the jobs whose key is not saved, and wait for the button.
+        3. Run them in parallel, and save each one as soon as it is finished.
+        4. Return the jobs in their original order, with their trace.
         """
         path = RUNS_DIR / f"{name}_runs.jsonl"
         saved = {}
@@ -374,6 +453,7 @@ def _(
                 if text.endswith("}"):
                     entry = json.loads(text)
                     saved[entry["key"]] = entry["trace"]
+            # Write the file again without this incomplete line.
             path.write_text(
                 "".join(
                     json.dumps({"key": key, "trace": trace}) + "\n"
@@ -382,6 +462,7 @@ def _(
             )
 
         keys = [job_key(job, job.get("repetition", 0)) for job in jobs]
+        # zip goes through the two lists together: (keys[0], jobs[0]), ...
         missing = [(k, job) for k, job in zip(keys, jobs) if k not in saved]
         max_minutes = sum(job["time_limit"] or 0 for _, job in missing) / N_WORKERS / 60
         mo.stop(
@@ -404,10 +485,17 @@ def _(
         # one algorithm.
         random.Random(0).shuffle(missing)
         path.parent.mkdir(parents=True, exist_ok=True)
+        # The executor keeps N_WORKERS threads. Each one starts a solver process, waits
+        # for its end, then takes the next job. Threads are enough, although Python only
+        # runs one at a time, because the computation is done in the solver processes.
         executor = ThreadPoolExecutor(max_workers=N_WORKERS)
         try:
+            # submit returns at once, with a "future": the result of a job that is not
+            # finished yet. The dictionary gives the key of the job of each future.
             futures = {executor.submit(run_job, job): k for k, job in missing}
             with path.open("a") as file:
+                # as_completed gives each future when it finishes, whatever the order. Only
+                # this loop writes in the file, so two threads never write at the same time.
                 for future in mo.status.progress_bar(
                     as_completed(futures),
                     total=len(futures),
@@ -415,10 +503,11 @@ def _(
                     remove_on_exit=True,
                 ):
                     key = futures[future]
-                    saved[key] = future.result()
+                    saved[key] = future.result()  # raises the error of the job, if any
                     file.write(json.dumps({"key": key, "trace": saved[key]}) + "\n")
-                    file.flush()
+                    file.flush()  # write now, so that nothing is lost if killed
         finally:
+            # Also after an error or an interruption: do not start the waiting jobs.
             executor.shutdown(cancel_futures=True)
 
         return [{**job, "trace": saved[k]} for k, job in zip(keys, jobs)]
@@ -476,6 +565,8 @@ def _(
     pd,
     vnd_results,
 ):
+    # groupby + mean: one row per instance, with the average of its repetitions.
+    # sort=False keeps the order of the instances.
     vnd_table = (
         pd.DataFrame(
             {
@@ -550,6 +641,7 @@ def _(
     threading,
     time,
 ):
+    # [::5] keeps one element out of 5: a sample of the instances.
     SLOWDOWN_INSTANCES = INSTANCES[:: 20 if IS_QUICK else 5]
     # Fixed work: these runs stop by themselves, and not after a given time.
     SLOWDOWN_CONFIGS = {
@@ -571,11 +663,19 @@ def _(
         ]
 
     def time_under_load(n_parallel):
-        """Mean CPU time of each algorithm when n_parallel runs are active."""
+        """Mean CPU time of each algorithm when n_parallel runs are active.
+
+        n_parallel - 1 threads run solvers in a loop, only to keep the computer
+        busy. Meanwhile, this function runs the measured solvers one by one.
+        """
+        # A flag shared by the threads: set() tells all of them to stop.
         stop = threading.Event()
 
         def keep_busy(number):
+            """Run ILS (even number) or memetic (odd number) until stop is set."""
             algo = list(SLOWDOWN_CONFIGS)[number % 2]
+            # Without the "_try" options, the default values of lop_solver never stop the
+            # algorithms, so each of these runs lasts exactly its time limit.
             config = {
                 name: value
                 for name, value in SLOWDOWN_CONFIGS[algo].items()
@@ -590,6 +690,8 @@ def _(
             others = [executor.submit(keep_busy, i) for i in range(n_parallel - 1)]
             try:
                 time.sleep(WARM_UP_S)
+                # For each algorithm, the list of its times on the sample. [-1][1] is the
+                # time of the last line of the solver, i.e. the duration of the run.
                 times = {
                     algo: [
                         lop_solver.run_solver(
@@ -602,6 +704,8 @@ def _(
                     for algo, config in SLOWDOWN_CONFIGS.items()
                 }
             finally:
+                # Without this, the threads would never stop after an error, and
+                # the end of the "with" block would wait for them forever.
                 stop.set()
             for other in others:
                 other.result()  # raises the error, if any
@@ -694,6 +798,11 @@ def _(itertools):
     }
 
     def grid_configs(grid):
+        """All the combinations of the values of a grid, as dictionaries.
+
+        {"a": [1, 2], "b": [3]} -> [{"a": 1, "b": 3}, {"a": 2, "b": 3}]
+        product gives the combinations of values, and zip puts the names back.
+        """
         return [dict(zip(grid, values)) for values in itertools.product(*grid.values())]
 
     TUNING_CONFIGS = {
@@ -722,6 +831,7 @@ def _(
     def tune_with_grid():
         """Return the best configuration and the table of each algorithm."""
         candidates = INSTANCES[RTD_N_INSTANCES:]
+        # Indices spread evenly over the candidates, rather than the first ones.
         instances = [
             candidates[i]
             for i in np.linspace(
@@ -744,6 +854,8 @@ def _(
                 for instance in instances
             ],
         )
+        # Series indexed by (algo, config_id): mean_deviations["ILS"] contains the
+        # mean deviation of each ILS configuration.
         mean_deviations = (
             pd.DataFrame(
                 {
@@ -763,6 +875,7 @@ def _(
             table["mean_deviation_pct"] = mean_deviations[algo]
             tables[algo] = table.sort_values("mean_deviation_pct")
             tables[algo].to_csv(OUTPUT_DIR / f"tuning_{algo.lower()}.csv", index=False)
+            # idxmin: index (config_id) of the smallest value.
             best[algo] = configs[mean_deviations[algo].idxmin()]
         return best, tables, f"Grid, instances used: {', '.join(instances)}"
 
@@ -809,11 +922,13 @@ def _(
         rng = np.random.default_rng(0)
         paths = []
         for source_path in sorted(INSTANCES_DIR.glob("*_250")):
+            # The first number goes in size, and all the others in the list cells.
             size, *cells = map(int, source_path.read_text().split())
             matrix = np.array(cells).reshape(size, size)
             kept = np.sort(rng.choice(size, 150, replace=False))
             path = directory / f"{source_path.name}_cut150"
             # Same format as the other instances: the first line is a comment.
+            # np.ix_ selects the crossing of these rows and columns: a 150 x 150 matrix.
             rows = (" ".join(map(str, row)) for row in matrix[np.ix_(kept, kept)])
             path.write_text("\n150\n" + "\n".join(rows) + "\n")
             paths.append(path)
@@ -846,6 +961,9 @@ def _(
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
+            # If the notebook is interrupted during wait(), finally is still executed.
+            # poll() is None while irace is running. killpg stops its whole process group:
+            # irace, its R processes and the solvers.
             try:
                 process.wait()
             finally:
@@ -861,7 +979,15 @@ def _(
         (OUTPUT_DIR / f"irace_{name}_key.txt").write_text(key)
 
     def tune_with_irace():
-        """Return the best configuration and the elites of each algorithm."""
+        """Return the best configuration and the elites of each algorithm.
+
+        irace runs target-runner, a separate program that cannot read the variables
+        of this notebook. What it needs is written in context.json by run_irace.
+
+        There are two levels of saving. If the key of an algorithm did not change,
+        its tuning is finished and irace is not started. Otherwise irace starts, but
+        target-runner reuses the runs saved in irace_runs.jsonl.
+        """
         paths = make_training_instances()
         version = hashlib.sha1(json.dumps([CODE_VERSION, TUNING_WORKERS]).encode())
         for path in paths:
@@ -930,7 +1056,8 @@ def _(
         best, tables = {}, {}
         for algo in IRACE_ALGOS:
             tables[algo] = pd.read_csv(OUTPUT_DIR / f"tuning_{algo.lower()}.csv")
-            # The first elite is the best one. Inactive parameters are empty.
+            # The first elite is the best one. Inactive parameters are empty (NaN),
+            # so notna removes them. item() converts a numpy number to a Python one.
             parameters = tables[algo].drop(
                 columns=["irace_id", "n_runs", "mean_vs_vnd_pct"]
             )
@@ -960,6 +1087,7 @@ def _(TUNER, mo, tune_with_grid, tune_with_irace):
     mo.vstack(
         [
             mo.md(tuning_description),
+            # The * adds the block of each algorithm directly in the outer list.
             *(
                 mo.vstack(
                     [
@@ -1017,6 +1145,7 @@ def _(
 
 @app.cell
 def _(OUTPUT_DIR, best_deviation, main_results, mo, pd, vnd_table):
+    # pivot: from one row per run to one row per instance and one column per algorithm.
     deviations = pd.DataFrame(
         {
             "instance": result["instance"],
@@ -1028,9 +1157,11 @@ def _(OUTPUT_DIR, best_deviation, main_results, mo, pd, vnd_table):
     vnd_table.to_csv(OUTPUT_DIR / "vnd.csv")
     deviations.to_csv(OUTPUT_DIR / "deviations.csv")
 
+    # axis=1 puts the columns side by side. agg computes each statistic per column.
     summary = pd.concat(
         [vnd_table["deviation_pct"].rename("VND (reference)"), deviations], axis=1
     ).agg(["mean", "std", "median", "min", "max"])
+    # .T swaps rows and columns: one row per algorithm.
     summary.T.to_csv(OUTPUT_DIR / "deviations_summary.csv")
 
     mo.vstack(
@@ -1063,6 +1194,8 @@ def _(OUTPUT_DIR, deviations, plt, stats):
     fig_correlation, ax_correlation = plt.subplots(
         figsize=(5.5, 5.5), constrained_layout=True
     )
+    # The first min() gives one value per algorithm, the second the smallest of them.
+    # "or 1" avoids an axis of length 0 if all the deviations are 0.
     axis_min = min(0, deviations.min().min())
     axis_max = deviations.max().max() * 1.08 or 1
     ax_correlation.plot(
@@ -1111,6 +1244,7 @@ def _(mo):
 
 @app.cell
 def _(ALPHA, OUTPUT_DIR, deviations, mo, pd, stats):
+    # One value per instance. Positive: the memetic algorithm is better.
     difference = deviations["ILS"] - deviations["Memetic"]
     wilcoxon = stats.wilcoxon(deviations["ILS"], deviations["Memetic"])
     ttest = stats.ttest_rel(deviations["ILS"], deviations["Memetic"])
@@ -1187,6 +1321,8 @@ def _(
     rtd_instances = INSTANCES[:RTD_N_INSTANCES]
     rtd_results = run_stage(
         "rtd",
+        # One run is enough for all the targets: it stops at the hardest one, and its
+        # trace contains the time when it reached the easier ones.
         [
             make_job(
                 instance,
@@ -1219,6 +1355,7 @@ def _(
     def time_to_target(result, deviation):
         """CPU time to reach the target, infinite if it was not reached."""
         goal = target_cost(result["instance"], deviation)
+        # The costs of the trace only increase, so the first one is the earliest.
         times = [time for cost, time in result["trace"] if cost >= goal]
         return times[0] if times and times[0] <= rtd_cutoff else np.inf
 
@@ -1237,6 +1374,9 @@ def _(
 
     rtd_summary = (
         rtd_times.groupby(["instance", "target_pct", "algo"], sort=False)["time_s"]
+        # name=function creates a column with this name. A lambda is a function without
+        # name: here, it receives the times of all the repetitions of a group. The mean
+        # of True (1) and False (0) values is the share of True.
         .agg(
             success_rate=lambda times: np.isfinite(times).mean(),
             # infinite if less than half of the repetitions reached the target.
@@ -1262,6 +1402,8 @@ def _(
     rtd_instances,
     rtd_times,
 ):
+    # One row per target, one column per instance. squeeze=False: axes_rtd always has
+    # two dimensions, even with a single instance.
     fig_rtd, axes_rtd = plt.subplots(
         len(RTD_TARGETS),
         len(rtd_instances),
@@ -1277,13 +1419,19 @@ def _(
         for column, rtd_instance in enumerate(rtd_instances):
             ax = axes_rtd[row, column]
             for algo_name, color in ALGO_COLORS.items():
+                # A condition on a column gives one True or False per row. & means "and".
                 selected = rtd_times[
                     (rtd_times["instance"] == rtd_instance)
                     & (rtd_times["target_pct"] == deviation_pct)
                     & (rtd_times["algo"] == algo_name)
                 ]["time_s"]
+                # Empirical distribution: after the i-th fastest success, i runs out of all of
+                # them have reached the target. The failed runs count in the total, so the curve
+                # stays below 1. Example: times 1, 2 and inf -> 1/3 at 1 s, 2/3 at 2 s.
                 reached = np.sort(selected[np.isfinite(selected)])
                 share = np.arange(1, len(reached) + 1) / len(selected)
+                # Points added at both ends, to draw from 0 and up to the cut-off. "post": the
+                # curve stays flat, then jumps at each success.
                 ax.step(
                     [time_min, *reached, rtd_cutoff],
                     [0, *share, share[-1] if len(share) else 0],
