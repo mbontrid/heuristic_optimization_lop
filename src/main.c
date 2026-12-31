@@ -91,7 +91,9 @@ int main(int argc, char **argv) {
 
     PVERB("Running variable neighborhood descent algorithm with pivot rule %s "
           "and %zu neighborhood(s).\n",
-          arguments.vnd.pivot_rule == FIRST ? "first" : "best",
+          arguments.vnd.pivot_rule == FIRST  ? "first"
+          : arguments.vnd.pivot_rule == BEST ? "best"
+                                             : "continue",
           arguments.vnd.n_neighb);
 
     cost += vnd_lop(&lop, sol_1d, &arguments.vnd);

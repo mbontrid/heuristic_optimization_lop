@@ -35,9 +35,15 @@ t_lop lop_create(t_mat_cell *const cost_mat_2d, const size_t size) {
     fatal("lop_create: out of memory.");
   }
   for (size_t a = 0; a < size; a++) {
+    long int sum = 0;
     for (size_t b = 0; b < size; b++) {
       diff_mat_2d[size * a + b] =
           (int)cost_mat_2d[size * b + a] - (int)cost_mat_2d[size * a + b];
+      sum += labs((long int)diff_mat_2d[size * a + b]);
+    }
+    // The insert neighborhood adds the differences of a row in an int.
+    if (sum > INT_MAX) {
+      fatal("lop_create: the costs of the instance are too high.");
     }
   }
   return (t_lop){
@@ -323,73 +329,154 @@ t_delta_cost cost_delta_transpose(const t_lop *const lop, size_t *const sol_1d,
   return best_delta;
 }
 
+/** Move the element at position from to position to, by shifting the elements in
+ * between. */
+static void apply_insert(size_t *const sol_1d, const size_t from,
+                         const size_t to) {
+  const size_t moved = sol_1d[from];
+  if (from < to) {
+    memmove(&sol_1d[from], &sol_1d[from + 1], (to - from) * sizeof(*sol_1d));
+  } else {
+    memmove(&sol_1d[to + 1], &sol_1d[to], (from - to) * sizeof(*sol_1d));
+  }
+  sol_1d[to] = moved;
+}
+
+/*
+ * An insertion from i to j is an insertion from i to the neighbor of j, followed
+ * by one transpose. Each candidate of the functions below therefore only costs
+ * one addition. The sums fit in an int, see lop_create.
+ */
+
+/**
+ * Find the best insertion of the element at position from. If its cost delta is
+ * higher than min_delta, return it and store the new position in to. Otherwise,
+ * return min_delta and do not modify to.
+ */
+static int best_insert_of(const t_lop *const lop, const size_t *const sol_1d,
+                          const size_t from, const int min_delta,
+                          size_t *const to) {
+  const int *const diff_from = &lop->diff_mat_2d[lop->size * sol_1d[from]];
+
+  // Only the highest delta is computed first. Without the position to remember,
+  // there is no branch in the loops.
+  int best_delta = min_delta;
+  int delta = 0;
+  for (size_t j = from; j-- > 0;) {
+    delta -= diff_from[sol_1d[j]];
+    best_delta = delta > best_delta ? delta : best_delta;
+  }
+  const int best_front_delta = best_delta;
+  delta = 0;
+  for (size_t j = from + 1; j < lop->size; j++) {
+    delta += diff_from[sol_1d[j]];
+    best_delta = delta > best_delta ? delta : best_delta;
+  }
+  if (best_delta == min_delta) {
+    return min_delta;
+  }
+
+  // An improvement is rare: go through the elements again to find its position.
+  delta = 0;
+  size_t j = from;
+  if (best_delta == best_front_delta) {
+    do {
+      delta -= diff_from[sol_1d[--j]];
+    } while (delta != best_delta);
+  } else {
+    do {
+      delta += diff_from[sol_1d[++j]];
+    } while (delta != best_delta);
+  }
+  *to = j;
+  return best_delta;
+}
+
+/**
+ * Find the first improving insertion of the element at position from. Return its
+ * cost delta and store the new position in to, or return 0 if there is none.
+ */
+static int first_insert_of(const t_lop *const lop, const size_t *const sol_1d,
+                           const size_t from, size_t *const to) {
+  const int *const diff_from = &lop->diff_mat_2d[lop->size * sol_1d[from]];
+
+  int delta = 0;
+  for (size_t j = from; j-- > 0;) {
+    delta -= diff_from[sol_1d[j]];
+    if (delta > 0) {
+      *to = j;
+      return delta;
+    }
+  }
+  delta = 0;
+  for (size_t j = from + 1; j < lop->size; j++) {
+    delta += diff_from[sol_1d[j]];
+    if (delta > 0) {
+      *to = j;
+      return delta;
+    }
+  }
+  return 0;
+}
+
 t_delta_cost cost_delta_insert(const t_lop *const lop, size_t *const sol_1d,
                                const bool is_first) {
-  const int *const diff_mat_2d = lop->diff_mat_2d;
-  const size_t size = lop->size;
-
 #ifndef NDEBUG
   const t_cost assert_cost_before = computeCost(lop, sol_1d);
 #endif
 
-  t_delta_cost best_delta = 0;
+  int best_delta = 0;
   size_t best_from = 0;
   size_t best_to = 0;
 
-  /*
-   * An insertion from i to j is an insertion from i to the neighbor of j,
-   * followed by one transpose. Each candidate therefore only costs one
-   * addition.
-   */
-  for (size_t i = 0; i < size; i++) {
-    const int *const diff_i = &diff_mat_2d[size * sol_1d[i]];
-
-    // move the element at i toward the front.
-    t_delta_cost cost_delta = 0;
-    for (size_t j = i; j-- > 0;) {
-      cost_delta -= diff_i[sol_1d[j]];
-      if (cost_delta > best_delta) {
-        best_delta = cost_delta;
-        best_from = i;
-        best_to = j;
-        if (is_first) {
-          goto end;
-        }
-      }
-    }
-
-    // move the element at i toward the back.
-    cost_delta = 0;
-    for (size_t j = i + 1; j < size; j++) {
-      cost_delta += diff_i[sol_1d[j]];
-      if (cost_delta > best_delta) {
-        best_delta = cost_delta;
-        best_from = i;
-        best_to = j;
-        if (is_first) {
-          goto end;
-        }
+  for (size_t i = 0; i < lop->size; i++) {
+    const int delta = is_first
+                          ? first_insert_of(lop, sol_1d, i, &best_to)
+                          : best_insert_of(lop, sol_1d, i, best_delta, &best_to);
+    if (delta > best_delta) {
+      best_delta = delta;
+      best_from = i;
+      if (is_first) {
+        break;
       }
     }
   }
 
-end:
   if (best_delta > 0) {
-    // apply the insertion by shifting the elements in between.
-    const size_t moved = sol_1d[best_from];
-    if (best_from < best_to) {
-      memmove(&sol_1d[best_from], &sol_1d[best_from + 1],
-              (best_to - best_from) * sizeof(*sol_1d));
-    } else {
-      memmove(&sol_1d[best_to + 1], &sol_1d[best_to],
-              (best_from - best_to) * sizeof(*sol_1d));
-    }
-    sol_1d[best_to] = moved;
+    apply_insert(sol_1d, best_from, best_to);
   }
 
   assert(best_delta == (t_delta_cost)computeCost(lop, sol_1d) -
                            (t_delta_cost)assert_cost_before);
   return best_delta;
+}
+
+/**
+ * Iterative improvement with the insert neighborhood and the CONTINUE pivot
+ * rule. After an improvement, the search does not go back to the first element:
+ * those already checked can rarely be improved again. It stops when all the
+ * elements were checked in a row without improvement, so the result is a local
+ * optimum of the insert neighborhood.
+ */
+static t_delta_cost insert_continue(const t_lop *const lop,
+                                    size_t *const sol_1d) {
+  t_delta_cost total_delta = 0;
+  size_t n_without_improvement = 0;
+  size_t from = 0;
+
+  while (n_without_improvement < lop->size) {
+    size_t to = from;
+    const int delta = best_insert_of(lop, sol_1d, from, 0, &to);
+    if (delta > 0) {
+      apply_insert(sol_1d, from, to);
+      total_delta += delta;
+      n_without_improvement = 0;
+    } else {
+      n_without_improvement++;
+    }
+    from = from + 1 < lop->size ? from + 1 : 0;
+  }
+  return total_delta;
 }
 
 size_t *sol_start_random(const t_lop *const lop) {
@@ -455,9 +542,13 @@ t_delta_cost lop_iter_impr(const t_lop *const lop, size_t *const sol_1d,
 
   // The neighborhood functions modify sol_1d only if there is an improvement.
   t_delta_cost total_delta = 0;
-  t_delta_cost delta;
-  while ((delta = fptr_neighb(lop, sol_1d, pivot_rule)) > 0) {
-    total_delta += delta;
+  if (pivot_rule == CONTINUE && fptr_neighb == cost_delta_insert) {
+    total_delta = insert_continue(lop, sol_1d);
+  } else {
+    t_delta_cost delta;
+    while ((delta = fptr_neighb(lop, sol_1d, pivot_rule != BEST)) > 0) {
+      total_delta += delta;
+    }
   }
 
   assert(total_delta == (t_delta_cost)computeCost(lop, sol_1d) -

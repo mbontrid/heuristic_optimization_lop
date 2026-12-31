@@ -17,7 +17,9 @@ static struct argp_option options[] = {
     {"instance", KEY_INSTANCE, "FILE", 0,
      "Instance file to use. Default=data/input/instances/N-be75eec_150"},
     {"pivot", KEY_PIVOT, "CHOICE", 0,
-     "Pivoting rule: first|best. Default : first"},
+     "Pivoting rule: first|best|continue. continue: with insert, apply the best "
+     "move of each element without going back to the first one (the other "
+     "neighborhoods use first). Default : first"},
     {"neighborhood", KEY_NEIGHB, "CHOICE", 0,
      "Neighborhood strategy: (transpose|exchange|insert). Multiple -n CHOICE "
      "can be set for a VND algorith. Default : exchange"},
@@ -91,6 +93,9 @@ static error_t parse_opt(int key, char *arg, struct argp_state *state) {
     } else if (strcmp(arg, "best") == 0) {
       args->vnd.pivot_rule = BEST;
       DPRINTF("pivoting rule set to best\n");
+    } else if (strcmp(arg, "continue") == 0) {
+      args->vnd.pivot_rule = CONTINUE;
+      DPRINTF("pivoting rule set to continue\n");
     } else {
       argp_error(state, "Invalid pivoting_rule option: %s", arg);
     }

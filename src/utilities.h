@@ -48,8 +48,13 @@ typedef struct {
 } Item;
 
 enum pivot_enum {
-  BEST = false,
-  FIRST = true,
+  /** Apply the best improvement of the neighborhood, then scan it again. */
+  BEST,
+  /** Apply the first improvement found, then scan again from the start. */
+  FIRST,
+  /** Only for the insert neighborhood: apply the best improvement of each
+   * element and continue with the next one. The others use FIRST. */
+  CONTINUE,
 };
 
 enum algo_enum {

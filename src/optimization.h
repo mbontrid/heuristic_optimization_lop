@@ -186,7 +186,10 @@ size_t *sol_start_cw(const t_lop *const lop);
  *
  * @param lop LOP instance.
  * @param sol_1d Initial solution. The local optimum is stored at this pointer.
- * @param pivot_rule First or best improvement.
+ * @param pivot_rule First or best improvement, or continue: with the insert
+ * neighborhood, the best insertion of each element is applied and the search
+ * continues with the next element, until no element can be improved. The other
+ * neighborhoods then use first improvement.
  * @param fptr_neighb Neighborhood to explore.
  * @return Cost delta between the local optimum and the initial solution.
  */

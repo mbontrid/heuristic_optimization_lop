@@ -1,7 +1,7 @@
 # Parameters of the memetic algorithm tuned by irace.
 # The names and values are explained in analysis/lop_solver.py.
 # name                switch                   type   values
-pivot                 "--pivot "               c      ("first", "best")
+pivot                 "--pivot "               c      ("first", "best", "continue")
 neighborhoods         "--neighborhoods "       c      ("insert", "exchange", "transpose+insert", "exchange+insert", "transpose+exchange+insert")
 meme_pop              "--meme_pop "            i,log  (3, 50)
 meme_offspring        "--meme_offspring "      i,log  (2, 50)

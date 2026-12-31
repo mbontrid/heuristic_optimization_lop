@@ -125,11 +125,83 @@ To run the debug:
 
 #### src
 
-All Iterative improvement and variable neighborhood descent algorithms are in `optimization.c` and `optimazation.h`. All SLS implementations are in `optimization2.c` and `optimization2.h`. The structures shared by all the algorithms are in `lop_types.h`. The main function is in `main.c`. The source code files are fully documented with headers and comments.
+The solver is written in C. Each `.c` file has a header (`.h`) with the same name, which declares its functions and documents the main ones. The exceptions are `main.c`, which has no header, and `lop_types.h`, which only contains types.
+
+| File | Role | Main content |
+| --- | --- | --- |
+| `main.c` | Runs the solver from start to end | `main` |
+| `arg_parser` | Command line options and their default values, printing of the results | `struct arguments`, `parse_arguments`, `result_printer`, `PVERB` |
+| `instance` | Reads an instance file | `readInstance` |
+| `lop_types.h` | Structures shared by all the algorithms | `t_lop`, `t_vnd_params`, `t_ils_params`, `t_memetic_params`, `t_population` |
+| `optimization` | Local search (assignment 1) and basic operations on a solution | see below |
+| `optimization2` | Stochastic local search (assignment 2) | see below |
+| `utilities` | Tools that do not depend on the LOP | basic types (`t_cost`, `t_delta_cost`), random numbers, arrays, time limit and interruption, `DPRINTF` |
+
+`optimization.c` contains, from the simplest to the most complete:
+
+| Part | Functions |
+| --- | --- |
+| Instance | `lop_create`, `lop_free` |
+| Cost of a solution, or of a change | `computeCost`, `cost_if_swap_delta` |
+| Initial solutions | `sol_start_random`, `sol_start_cw` |
+| Random swaps (perturbation and mutation) | `rand_swaps_with_delta` |
+| Neighborhoods | `cost_delta_transpose`, `cost_delta_exchange`, `cost_delta_insert` |
+| Iterative improvement, with one neighborhood | `lop_iter_impr` |
+| Variable neighborhood descent, with several neighborhoods | `vnd_lop` |
+
+`optimization2.c` contains:
+
+| Part | Functions |
+| --- | --- |
+| Iterated local search | `ils`, `is_acceptable` |
+| Population | `populate`, `select_n_best` |
+| New individuals | `ob_crossover`, `crossover`, `mutation`, `generate_offspring` |
+| Memetic algorithm | `memetic` |
+
+`dpx_crossover` is another crossover operator. It is implemented but not used: `crossover` always calls `ob_crossover`.
+
+**Execution.** `main` calls the other files in this order:
+
+```text
+main.c
+ ├─ parse_arguments              arg_parser.c     options -> struct arguments
+ ├─ readInstance                 instance.c       file -> cost matrix
+ ├─ lop_create                   optimization.c   cost matrix -> t_lop
+ ├─ sol_start_cw / _random       optimization.c   initial solution
+ ├─ one algorithm, chosen with --algo:
+ │   ├─ vnd                      optimization.c   vnd_lop
+ │   ├─ ils                      optimization2.c  repeats: random swaps, vnd_lop
+ │   └─ memetic                  optimization2.c  repeats: crossover or mutation, vnd_lop
+ └─ result_printer               arg_parser.c     prints the best solution
+```
+
+All the algorithms use the same local search. `vnd_lop` calls `lop_iter_impr` for each neighborhood, which calls `cost_delta_transpose`, `cost_delta_exchange` or `cost_delta_insert`. An iterative improvement is a VND with a single neighborhood.
+
+**Conventions**
+
+- A solution is an array of `size` elements: `sol_1d[i]` is the element at position `i`. The algorithms modify it in place.
+- The suffixes `_1d` and `_2d` give the number of dimensions. Matrices are stored in a single array, row by row.
+- The LOP is a maximization problem: a change with a positive delta improves the solution. The functions that modify a solution return this delta, so the whole cost is rarely computed again.
+- The asserts and `DPRINTF` messages only exist in `lop_debug`. `PVERB` messages are printed in both executables with `--verbose`.
+
+**Where to make a change**
+
+| To add | Change |
+| --- | --- |
+| A neighborhood | A function of type `t_fptr_neighb` in `optimization.c`, and its name in `parse_opt` (`arg_parser.c`) |
+| An initial solution | A function of type `t_fptr_sol_start` in `optimization.c`, and its name in `parse_opt` |
+| A parameter of an algorithm | Its structure in `lop_types.h`, its key in `arg_parser.h`, then its option, default value and reading in `arg_parser.c` |
+| An algorithm | Its function in `optimization2.c`, `algo_enum` in `utilities.h`, `parse_opt`, and its call in `main.c` |
+
+CMake finds the new `.c` files of `src/` by itself, but `cmake -S. -Bbuild` must be run again after adding one.
 
 #### analysis
 
-Benchmark and graph generation scripts are written in python and jupyter.
+| File | Role |
+| --- | --- |
+| `analysis.py` | marimo notebook: runs the experiments of assignment 2, then makes the tables and figures |
+| `lop_solver.py` | Builds the command line of the solver, runs it and reads its results |
+| `irace/` | Parameter tuning, see [Parameter tuning with irace](#parameter-tuning-with-irace) |
 
 #### data
 
@@ -239,6 +311,54 @@ One run on each of 20 instances (n=150), with `-s random -p first -n transpose -
 
 The memetic measurement in "Performance and correctness changes" was made before this fix. The memetic benchmarks, the parameter tuning, and the comparison between the DPX and OB crossovers in the report also used the previous crossover, and must be done again.
 
+## Faster insert neighborhood and `continue` pivot rule
+
+Almost all the time of ILS and of the memetic algorithm is spent scanning neighborhoods. Two changes make the `insert` neighborhood faster.
+
+### What changed
+
+- **Faster scan, same results.** A scan with `best` now only computes the highest cost delta, without a branch for each candidate. The position is searched afterwards, and only when there is an improvement, which is rare. The running sums also use 32-bit integers instead of 64-bit ones, for `first` too. `lop_create` stops with an error if the costs of an instance are too high for that.
+- **New pivot rule `--pivot continue`.** With `first`, the search goes back to the first element after each improvement, and checks again many elements that still cannot be improved. With `continue`, the best insertion of an element is applied, then the search goes on with the next element. It stops when all the elements have been checked in a row without improvement, so the result is still a local optimum of the insert neighborhood. The path is different, so the solutions are too.
+
+`continue` only exists for `insert`. In a VND, `transpose` and `exchange` use `first` with it.
+
+```bash
+./build/bin/lop -i ./data/input/instances/N-be75eec_150 -s c_and_w -p continue -n insert --algo ils --ils_perturb_rate 0.1
+```
+
+`first` and `best` keep their meaning, so the algorithms of the first assignment are unchanged. The VND that sets the cut-off of the second assignment still uses `first`, and its time did not change (about 28 ms before and 29 ms after, with 3 parallel runs). irace can now choose between the three rules. The grid (`--tuner grid`) does not contain `continue`.
+
+### Measurements
+
+AMD Ryzen 5 3500U, CMake release build, `insert` only. ILS uses `--ils_perturb_rate 0.1`, and memetic `--meme_pop 10 --meme_offspring 11 --meme_cross_rate_mut 1 --meme_mean_try 30`.
+
+Same work and same results, `N-be75eec_150`, median of 3 runs:
+
+| Run | Before | After | Speedup |
+| --- | --- | --- | --- |
+| ILS, first | 1.42 s | 1.14 s | 1.2x |
+| ILS, best | 0.65 s | 0.20 s | 3.2x |
+| memetic, first | 0.88 s | 0.72 s | 1.2x |
+| memetic, best | 0.88 s | 0.35 s | 2.5x |
+
+Same time (2 s) with the new code. The deviation from the best known solution is the mean over 13 instances of size 150, with one seed:
+
+| Pivot rule | Local searches of ILS in 2 s (`N-be75eec_150`) | ILS deviation | Memetic deviation |
+| --- | --- | --- | --- |
+| first | 691 | 0.552% | 0.242% |
+| best | 5877 | 0.283% | 0.202% |
+| continue | 26213 | **0.232%** | **0.131%** |
+
+`continue` is better than `first` on 13 of the 13 instances for ILS and on 12 for memetic. Compared with `best`, it is better on 7 of 13 for ILS, which is not conclusive, and on 9 of 13 for memetic.
+
+### Verification
+
+- `first` and `best`: all the solutions printed by the old and new code are identical in 144 of 144 runs (VND, ILS and memetic, sizes 150 and 250).
+- `continue`: 52 of 52 results are valid permutations with the right cost, and no insertion improves them (checked independently of the solver).
+- The assertions of the debug build pass in 60 of 60 runs with the three rules.
+
+The C code changed, so the notebook runs all the experiments again.
+
 ## Benchmark of the SLS algorithms (assignment 2)
 
 `analysis/analysis.py` is a [marimo](https://marimo.io/) notebook that runs all the experiments of the second assignment and analyses them. It needs `cmake`, `uv` (which installs the Python dependencies) and, to tune the parameters, [R](https://www.r-project.org/) with the package [irace](https://mlopez-ibanez.github.io/irace/). The solver is built automatically.
@@ -288,7 +408,7 @@ irace samples configurations, runs them on more and more instances, drops those 
 | `target-runner` | Runs one configuration on one instance for irace |
 | `tune.R` | Starts irace and saves the best configurations |
 
-- **Tuned parameters.** ILS: pivoting rule, neighborhoods, initial solution, perturbation rate, acceptance of worse solutions. Memetic: pivoting rule, neighborhoods, size of the population, number of offspring, share made by crossover, crossover rate, mutation rate, generations before a diversification. The crossover operator is not tuned, because the solver has no option to select DPX.
+- **Tuned parameters.** ILS: pivoting rule (`first`, `best` or `continue`), neighborhoods, initial solution, perturbation rate, acceptance of worse solutions. Memetic: pivoting rule, neighborhoods, size of the population, number of offspring, share made by crossover, crossover rate, mutation rate, generations before a diversification. The crossover operator is not tuned, because the solver has no option to select DPX.
 - **Acceptance of worse solutions** (`ils_worst_pct`) is a percentage of the cost found by a VND on the instance, converted to `--ils_worst`. The costs go from 10^5 to 10^7, so one absolute value cannot suit all the instances.
 - **Separate instances.** Tuning on the instances of the final benchmark would favor the tuned algorithms. The 39 tuning instances are therefore cut out of the instances of size 250, by keeping 150 random rows and the same columns. They come from the same tables as the instances of size 150, so they are similar, but they are different matrices.
 - **Minimized value.** Deviation (%) from the cost of a VND, as the best known solutions of the tuning instances are not known. It is negative when the algorithm is better than the VND.
