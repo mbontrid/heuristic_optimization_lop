@@ -241,7 +241,7 @@ The memetic measurement in "Performance and correctness changes" was made before
 
 ## Benchmark of the SLS algorithms (assignment 2)
 
-`analysis/assignment2.py` is a [marimo](https://marimo.io/) notebook that runs all the experiments of the second assignment and analyses them. It needs `cmake`, `uv` (which installs the Python dependencies) and, to tune the parameters, [R](https://www.r-project.org/) with the package [irace](https://mlopez-ibanez.github.io/irace/). The solver is built automatically.
+`analysis/analysis.py` is a [marimo](https://marimo.io/) notebook that runs all the experiments of the second assignment and analyses them. It needs `cmake`, `uv` (which installs the Python dependencies) and, to tune the parameters, [R](https://www.r-project.org/) with the package [irace](https://mlopez-ibanez.github.io/irace/). The solver is built automatically.
 
 ```bash
 # install irace (once). USE_BUNDLED_LIBUV avoids the need for libuv-devel.
@@ -251,15 +251,15 @@ USE_BUNDLED_LIBUV=1 Rscript -e 'install.packages("irace", lib = Sys.getenv("R_LI
 
 ```bash
 # check that everything works (one or two minutes, the results are meaningless)
-uv run analysis/assignment2.py --quick
+uv run analysis/analysis.py --quick
 # complete benchmark, without interface
-uv run analysis/assignment2.py
+uv run analysis/analysis.py
 # same, with the old grid of parameters instead of irace
-uv run analysis/assignment2.py --tuner grid
+uv run analysis/analysis.py --tuner grid
 # other cut-off factor than the 500 of the assignment
-uv run analysis/assignment2.py --time-factor 100
+uv run analysis/analysis.py --time-factor 100
 # interactive, in the browser
-uvx marimo edit --sandbox analysis/assignment2.py
+uvx marimo edit --sandbox analysis/analysis.py
 ```
 
 ### Experiments
@@ -273,9 +273,9 @@ uvx marimo edit --sandbox analysis/assignment2.py
 | Tests | Wilcoxon signed-rank and paired Student t-test |
 | Run-time distributions | 25 seeds on the first two instances, 10 × the cut-off, for 0.1, 0.25, 0.5 and 1% from the best known |
 
-The tables (CSV) and figures (SVG) are written in `data/output/assignment2/irace/`, or directly in `data/output/assignment2/` with `--tuner grid`, so the results of the two methods can be compared.
+The tables (CSV) and figures (SVG) are written in `data/output/analysis/irace/`, or directly in `data/output/analysis/` with `--tuner grid`, so the results of the two methods can be compared.
 
-The cut-off factor (500 in the assignment) can be changed in the settings or with `--time-factor <n>`. It applies to the tuning and to the final benchmark, and the run-time distributions keep 10 × the cut-off. The results of another factor are written in `data/output/assignment2/factor_<n>/`, so they never replace those of the assignment. `--quick` always uses 10.
+The cut-off factor (500 in the assignment) can be changed in the settings or with `--time-factor <n>`. It applies to the tuning and to the final benchmark, and the run-time distributions keep 10 × the cut-off. The results of another factor are written in `data/output/analysis/factor_<n>/`, so they never replace those of the assignment. `--quick` always uses 10.
 
 ### Parameter tuning with irace
 

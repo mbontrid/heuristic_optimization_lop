@@ -1,4 +1,4 @@
-# Tune one algorithm with irace. Started by the notebook assignment2.py:
+# Tune one algorithm with irace. Started by the notebook analysis.py:
 #   Rscript tune.R <parameters> <instances list> <log file> <elites csv> <budget> <parallel>
 # It is run in the directory that contains the context.json of target-runner.
 library(irace)

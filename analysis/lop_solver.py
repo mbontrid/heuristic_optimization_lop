@@ -1,6 +1,6 @@
 """Command line and output of the solver.
 
-Shared by the notebook assignment2.py and by irace/target-runner, so that the
+Shared by the notebook analysis.py and by irace/target-runner, so that the
 tuning and the final benchmark run the algorithms in exactly the same way. Only
 the standard library is used: target-runner is started once per run.
 """
